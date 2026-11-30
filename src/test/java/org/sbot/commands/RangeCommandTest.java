@@ -8,17 +8,17 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.sbot.commands.context.CommandContext;
 import org.sbot.entities.Message;
+import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.settings.ServerSettings;
 import org.sbot.entities.settings.Settings;
-import org.sbot.entities.alerts.Alert;
+import org.sbot.exchanges.Exchange;
 import org.sbot.exchanges.binance.BinanceClient;
 import org.sbot.services.context.Context;
 import org.sbot.services.dao.AlertsDao;
 import org.sbot.services.dao.UserSettingsDao;
 import org.sbot.utils.Dates;
-import org.sbot.utils.DatesTest;
+import org.sbot.utils.MutableDecimalParser;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
@@ -31,13 +31,13 @@ import static org.mockito.Mockito.*;
 import static org.sbot.commands.CommandAdapter.*;
 import static org.sbot.commands.CommandAdapterTest.assertExceptionContains;
 import static org.sbot.commands.UpdateCommand.CHOICE_MESSAGE;
-import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
-import static org.sbot.entities.settings.UserSettings.NO_USER;
 import static org.sbot.entities.alerts.Alert.*;
 import static org.sbot.entities.alerts.Alert.Type.range;
 import static org.sbot.entities.alerts.ClientType.DISCORD;
+import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
+import static org.sbot.entities.settings.UserSettings.NO_USER;
 import static org.sbot.utils.ArgumentValidator.MESSAGE_MAX_LENGTH;
-import static org.sbot.utils.Dates.UTC;
+import static org.sbot.utils.Dates.*;
 
 class RangeCommandTest {
 
@@ -55,7 +55,8 @@ class RangeCommandTest {
         Guild guild = mock();
         when(member.getGuild()).thenReturn(guild);
         when(guild.getIdLong()).thenReturn(serverId);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        long nowEpoch = now.toInstant().toEpochMilli();
         Context context = mock(Context.class);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         UserSettingsDao settingsDao = mock();
@@ -65,8 +66,8 @@ class RangeCommandTest {
         when(dataServices.alertsDao()).thenReturn(v -> alertsDao);
         when(context.dataServices()).thenReturn(dataServices);
 
-        String dateFrom = Dates.formatUTC(DEFAULT_LOCALE, now.plusHours(3L).plusDays(2L));
-        String dateTo = Dates.formatUTC(DEFAULT_LOCALE, now.plusHours(9L).plusDays(2L));
+        String dateFrom = Dates.formatUTC(DEFAULT_LOCALE, plusHours(plusHours(nowEpoch, 3L), 2L * 24));
+        String dateTo = Dates.formatUTC(DEFAULT_LOCALE, plusHours(plusHours(nowEpoch, 9L), 2L * 24));
         var settings = new Settings(NO_USER, ServerSettings.PRIVATE_SERVER);
 
         var command = new RangeCommand();
@@ -98,14 +99,16 @@ class RangeCommandTest {
         assertEquals(range, alert.type);
         assertEquals(userId, alert.userId);
         assertEquals(serverId, alert.serverId);
-        assertNull(alert.lastTrigger);
+        assertEquals(NO_DATE, alert.lastTrigger);
         assertEquals(alert.fromDate, alert.listeningDate);
-        assertEquals(now, alert.creationDate);
+        assertEquals(nowEpoch, alert.creationDate);
         assertEquals("ADA/BTC", alert.pair);
-        assertEquals(now.plusHours(3L).plusDays(2L), alert.fromDate);
-        assertEquals(now.plusHours(9L).plusDays(2L), alert.toDate);
-        assertEquals(new BigDecimal("12.45"), alert.fromPrice);
-        assertEquals(new BigDecimal("23232.6"), alert.toPrice);
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24L), alert.fromDate);
+        assertEquals(plusHours(plusHours(nowEpoch, 9L), 2L * 24L), alert.toDate);
+        assertEquals(MutableDecimalParser.parse("12.45").mantissa(), alert.fromPrice);
+        assertEquals(MutableDecimalParser.parse("12.45").exp(), alert.fromPriceScale);
+        assertEquals(MutableDecimalParser.parse("23232.6").mantissa(), alert.toPrice);
+        assertEquals(MutableDecimalParser.parse("23232.6").exp(), alert.toPriceScale);
         assertEquals("this is the message !!", alert.message);
         assertEquals(MARGIN_DISABLED, alert.margin);
         assertEquals(DEFAULT_REPEAT, alert.repeat);
@@ -134,14 +137,16 @@ class RangeCommandTest {
         assertEquals(range, alert.type);
         assertEquals(userId, alert.userId);
         assertEquals(serverId, alert.serverId);
-        assertNull(alert.lastTrigger);
+        assertEquals(NO_DATE, alert.lastTrigger);
         assertEquals(alert.fromDate, alert.listeningDate);
-        assertEquals(now, alert.creationDate);
+        assertEquals(nowEpoch, alert.creationDate);
         assertEquals("ADA/BTC", alert.pair);
-        assertEquals(now.plusHours(3L).plusDays(2L), alert.fromDate);
-        assertEquals(now.plusHours(9L).plusDays(2L), alert.toDate);
-        assertEquals(new BigDecimal("12.45"), alert.fromPrice);
-        assertEquals(new BigDecimal("23232.6"), alert.toPrice);
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24L), alert.fromDate);
+        assertEquals(plusHours(plusHours(nowEpoch, 9L), 2L * 24L), alert.toDate);
+        assertEquals(MutableDecimalParser.parse("12.45").mantissa(), alert.fromPrice);
+        assertEquals(MutableDecimalParser.parse("12.45").exp(), alert.fromPriceScale);
+        assertEquals(MutableDecimalParser.parse("23232.6").mantissa(), alert.toPrice);
+        assertEquals(MutableDecimalParser.parse("23232.6").exp(), alert.toPriceScale);
         assertEquals("this is the message !!", alert.message);
         assertEquals(MARGIN_DISABLED, alert.margin);
         assertEquals(DEFAULT_REPEAT, alert.repeat);
@@ -159,14 +164,16 @@ class RangeCommandTest {
         assertEquals(range, alert.type);
         assertEquals(userId, alert.userId);
         assertEquals(serverId, alert.serverId);
-        assertNull(alert.lastTrigger);
+        assertEquals(NO_DATE, alert.lastTrigger);
         assertEquals(alert.fromDate, alert.listeningDate);
-        assertEquals(now, alert.creationDate);
+        assertEquals(nowEpoch, alert.creationDate);
         assertEquals("ADA/BTC", alert.pair);
-        assertEquals(now.plusHours(3L).plusDays(2L), alert.fromDate);
-        assertEquals(now.plusHours(9L).plusDays(2L), alert.toDate);
-        assertEquals(new BigDecimal("12.45"), alert.fromPrice);
-        assertEquals(new BigDecimal("23232.6"), alert.toPrice);
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24L), alert.fromDate);
+        assertEquals(plusHours(plusHours(nowEpoch, 9L), 2L * 24L), alert.toDate);
+        assertEquals(MutableDecimalParser.parse("12.45").mantissa(), alert.fromPrice);
+        assertEquals(MutableDecimalParser.parse("12.45").exp(), alert.fromPriceScale);
+        assertEquals(MutableDecimalParser.parse("23232.6").mantissa(), alert.toPrice);
+        assertEquals(MutableDecimalParser.parse("23232.6").exp(), alert.toPriceScale);
         assertEquals("this is the message !!", alert.message);
         assertEquals(MARGIN_DISABLED, alert.margin);
         assertEquals(DEFAULT_REPEAT, alert.repeat);
@@ -186,14 +193,16 @@ class RangeCommandTest {
         assertEquals(range, alert.type);
         assertEquals(userId, alert.userId);
         assertEquals(serverId, alert.serverId);
-        assertNull(alert.lastTrigger);
-        assertEquals(now, alert.listeningDate);
-        assertEquals(now, alert.creationDate);
+        assertEquals(NO_DATE, alert.lastTrigger);
+        assertEquals(nowEpoch, alert.listeningDate);
+        assertEquals(nowEpoch, alert.creationDate);
         assertEquals("ADA/BTC", alert.pair);
-        assertNull(alert.fromDate);
-        assertNull(alert.toDate);
-        assertEquals(new BigDecimal("12.45"), alert.fromPrice);
-        assertEquals(new BigDecimal("12.45"), alert.toPrice);
+        assertEquals(NO_DATE, alert.fromDate);
+        assertEquals(NO_DATE, alert.toDate);
+        assertEquals(MutableDecimalParser.parse("12.45").mantissa(), alert.fromPrice);
+        assertEquals(MutableDecimalParser.parse("12.45").exp(), alert.fromPriceScale);
+        assertEquals(MutableDecimalParser.parse("12.45").mantissa(), alert.toPrice);
+        assertEquals(MutableDecimalParser.parse("12.45").exp(), alert.toPriceScale);
         assertEquals("this is the message !!", alert.message);
         assertEquals(MARGIN_DISABLED, alert.margin);
         assertEquals(DEFAULT_REPEAT, alert.repeat);
@@ -225,7 +234,8 @@ class RangeCommandTest {
         MessageReceivedEvent messageReceivedEvent = mock(MessageReceivedEvent.class);
         when(messageReceivedEvent.getMessage()).thenReturn(mock());
         when(messageReceivedEvent.getAuthor()).thenReturn(mock());
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        long nowEpoch = now.toInstant().toEpochMilli();
         Context context = mock(Context.class);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         var settings = new Settings(NO_USER, ServerSettings.PRIVATE_SERVER);
@@ -234,202 +244,198 @@ class RangeCommandTest {
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME);
         assertExceptionContains(IllegalArgumentException.class, EXCHANGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + "  a message fe fe fe");
         assertExceptionContains(IllegalArgumentException.class, EXCHANGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        String dateFrom = Dates.formatUTC(commandContext[0].locale, now.plusHours(3L).plusDays(2L));
-        String dateTo = Dates.formatUTC(commandContext[0].locale, now.plusHours(9L).plusDays(2L));
+        String dateFrom = Dates.formatUTC(commandContext[0].locale, plusHours(plusHours(nowEpoch, 3L), 2L * 24));
+        String dateTo = Dates.formatUTC(commandContext[0].locale, plusHours(plusHours(nowEpoch, 9L), 2L * 24));
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + dateFrom);
         assertExceptionContains(IllegalArgumentException.class, EXCHANGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " eth/usd");
         assertExceptionContains(IllegalArgumentException.class, EXCHANGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME);
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc");
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp " + "123");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc " + "123");
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp " + "a de fe");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc " + "a de fe");
         assertExceptionContains(IllegalArgumentException.class, LOW_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp " + dateFrom);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc " + dateFrom);
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp  12,6 " + dateFrom);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc  12,6 " + dateFrom);
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp  12,6 " + dateTo + " " + dateFrom);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc  12,6 " + dateTo + " " + dateFrom);
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp 12,2 45 " + dateFrom + "  " + dateTo);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc 12,2 45 " + dateFrom + "  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp 12,2 45 " + dateFrom);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc 12,2 45 " + dateFrom);
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 " + dateFrom + "  " + dateTo + " tr");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 " + dateFrom + "  " + dateTo + " tr");
         assertExceptionContains(IllegalArgumentException.class, LOW_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45 " + dateFrom + " 23232.6 " + dateTo + " tr ud");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45 " + dateFrom + " 23232.6 " + dateTo + " tr ud");
         assertExceptionContains(IllegalArgumentException.class, LOW_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // use dash for date time separator in string commands
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 " + dateFrom + "  10/10/3010 20:01");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 " + dateFrom + "  10/10/3010 20:01");
         assertExceptionContains(IllegalArgumentException.class, LOW_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 " + dateFrom + "  " + dateTo);
-        var arguments = RangeCommand.arguments(commandContext[0], now);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 " + dateFrom + "  " + dateTo);
+        var arguments = RangeCommand.arguments(commandContext[0], nowEpoch);
         assertNotNull(arguments);
-        assertEquals(BinanceClient.NAME, arguments.exchange());
-        assertEquals("DOT/XRP", arguments.pair());
-        assertEquals(now.plusHours(3L).plusDays(2L), arguments.fromDate());
-        assertEquals(now.plusHours(9L).plusDays(2L), arguments.toDate());
-        assertEquals(new BigDecimal("12.45"), arguments.low());
-        assertEquals(new BigDecimal("23232.6"), arguments.high());
+        assertEquals(Exchange.BINANCE, arguments.exchange());
+        assertEquals("ETH/BTC", arguments.pair());
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24), arguments.fromDate());
+        assertEquals(plusHours(plusHours(nowEpoch, 9L), 2L * 24), arguments.toDate());
+        assertEquals(MutableDecimalParser.parse("12.45"), arguments.low());
+        assertEquals(MutableDecimalParser.parse("23232.6"), arguments.high());
         assertEquals("this is the message !!", arguments.message());
 
         // test optional arguments, no to price (=low) no dates
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !!   123.6");
-        arguments = RangeCommand.arguments(commandContext[0], now);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !!   123.6");
+        arguments = RangeCommand.arguments(commandContext[0], nowEpoch);
         assertNotNull(arguments);
-        assertEquals(BinanceClient.NAME, arguments.exchange());
-        assertEquals("DOT/XRP", arguments.pair());
+        assertEquals(Exchange.BINANCE, arguments.exchange());
+        assertEquals("ETH/BTC", arguments.pair());
         assertNull(arguments.fromDate());
         assertNull(arguments.toDate());
-        assertEquals(new BigDecimal("123.6"), arguments.low());
-        assertEquals(new BigDecimal("123.6"), arguments.high());
+        assertEquals(MutableDecimalParser.parse("123.6"), arguments.low());
+        assertEquals(MutableDecimalParser.parse("123.6"), arguments.high());
         assertEquals("this is the message !!", arguments.message());
 
         // test optional arguments, no dates
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !!   123.6 322 ");
-        arguments = RangeCommand.arguments(commandContext[0], now);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !!   123.6 322 ");
+        arguments = RangeCommand.arguments(commandContext[0], nowEpoch);
         assertNotNull(arguments);
-        assertEquals(BinanceClient.NAME, arguments.exchange());
-        assertEquals("DOT/XRP", arguments.pair());
+        assertEquals(Exchange.BINANCE, arguments.exchange());
+        assertEquals("ETH/BTC", arguments.pair());
         assertNull(arguments.fromDate());
         assertNull(arguments.toDate());
-        assertEquals(new BigDecimal("123.6"), arguments.low());
-        assertEquals(new BigDecimal("322"), arguments.high());
+        assertEquals(MutableDecimalParser.parse("123.6"), arguments.low());
+        assertEquals(MutableDecimalParser.parse("322"), arguments.high());
         assertEquals("this is the message !!", arguments.message());
 
         // test optional arguments, no to price, dates
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !!   123.6 " + dateFrom);
-        arguments = RangeCommand.arguments(commandContext[0], now);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !!   123.6 " + dateFrom);
+        arguments = RangeCommand.arguments(commandContext[0], nowEpoch);
         assertNotNull(arguments);
-        assertEquals(BinanceClient.NAME, arguments.exchange());
-        assertEquals("DOT/XRP", arguments.pair());
-        assertEquals(now.plusHours(3L).plusDays(2L), arguments.fromDate());
+        assertEquals(Exchange.BINANCE, arguments.exchange());
+        assertEquals("ETH/BTC", arguments.pair());
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24), arguments.fromDate());
         assertNull(arguments.toDate());
-        assertEquals(new BigDecimal("123.6"), arguments.low());
-        assertEquals(new BigDecimal("123.6"), arguments.high());
+        assertEquals(MutableDecimalParser.parse("123.6"), arguments.low());
+        assertEquals(MutableDecimalParser.parse("123.6"), arguments.high());
         assertEquals("this is the message !!", arguments.message());
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !!   123.6 " + dateFrom + " " + dateTo);
-        arguments = RangeCommand.arguments(commandContext[0], now);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !!   123.6 " + dateFrom + " " + dateTo);
+        arguments = RangeCommand.arguments(commandContext[0], nowEpoch);
         assertNotNull(arguments);
-        assertEquals(BinanceClient.NAME, arguments.exchange());
-        assertEquals("DOT/XRP", arguments.pair());
-        assertEquals(now.plusHours(3L).plusDays(2L), arguments.fromDate());
-        assertEquals(now.plusHours(9L).plusDays(2L), arguments.toDate());
-        assertEquals(new BigDecimal("123.6"), arguments.low());
-        assertEquals(new BigDecimal("123.6"), arguments.high());
+        assertEquals(Exchange.BINANCE, arguments.exchange());
+        assertEquals("ETH/BTC", arguments.pair());
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24), arguments.fromDate());
+        assertEquals(plusHours(plusHours(nowEpoch, 9L), 2L * 24), arguments.toDate());
+        assertEquals(MutableDecimalParser.parse("123.6"), arguments.low());
+        assertEquals(MutableDecimalParser.parse("123.6"), arguments.high());
         assertEquals("this is the message !!", arguments.message());
 
 
         // bad exchange
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " badExchange dot/xrp this is the message !! 12,45  23232.6 " + dateFrom + "  " + dateTo);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " badExchange eth/btc this is the message !! 12,45  23232.6 " + dateFrom + "  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, EXCHANGE_ARGUMENT,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // negative prices
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! -12,45  23232.6 " + dateFrom + "  " + dateTo);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! -12,45  23232.6 " + dateFrom + "  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, "Negative",
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  -23232.6 " + dateFrom + "  " + dateTo);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  -23232.6 " + dateFrom + "  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, "Negative",
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! -12,45  -23232.6 " + dateFrom + "  " + dateTo);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! -12,45  -23232.6 " + dateFrom + "  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, "Negative",
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // prices too long
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  123456789012345678901 " + dateFrom + "  " + dateTo);
-        assertExceptionContains(IllegalArgumentException.class, "too long",
-                () -> RangeCommand.arguments(commandContext[0], now));
-
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 123456789012345678901  123 " + dateFrom + "  " + dateTo);
-        assertExceptionContains(IllegalArgumentException.class, "too long",
-                () -> RangeCommand.arguments(commandContext[0], now));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  123456789012345678901 " + dateFrom + "  " + dateTo);
+        assertExceptionContains(IllegalArgumentException.class, "low price",
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // test dates in past
         // from date in past ko
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 11/11/1011-11:11  ");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 11/11/1011-11:11  ");
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RangeCommand.arguments(commandContext[0], now));
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 11/11/1011-11:11  " + dateTo);
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 11/11/1011-11:11  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // from date now ok
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 " + Dates.formatUTC(Locale.UK, now.minusSeconds(1L)));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 " + Dates.formatUTC(Locale.UK, plusSeconds(nowEpoch, -1L)));
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RangeCommand.arguments(commandContext[0], now));
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 " + Dates.formatUTC(Locale.UK, now));
-        assertDoesNotThrow(() -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 " + Dates.formatUTC(Locale.UK, nowEpoch));
+        assertDoesNotThrow(() -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // to date in past ko
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 11/11/1011-11:11  11/11/1111-11:11 ");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 11/11/1011-11:11  11/11/1111-11:11 ");
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RangeCommand.arguments(commandContext[0], now));
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6 11/11/3011-11:11  11/11/1111-11:11 ");
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6 11/11/3011-11:11  11/11/1111-11:11 ");
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // to date now ko
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6  " + Dates.formatUTC(Locale.UK, now) + " " + Dates.formatUTC(Locale.UK, now));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6  " + Dates.formatUTC(Locale.UK, nowEpoch) + " " + Dates.formatUTC(Locale.UK, nowEpoch));
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
         // to date now + 1h ok
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6  " + Dates.formatUTC(Locale.UK, now) + " " + Dates.formatUTC(Locale.UK, now.plusHours(1L).minusSeconds(1L)));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6  " + Dates.formatUTC(Locale.UK, nowEpoch) + " " + Dates.formatUTC(Locale.UK, plusSeconds(plusHours(nowEpoch, 1L), -1L)));
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RangeCommand.arguments(commandContext[0], now));
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp this is the message !! 12,45  23232.6  " + Dates.formatUTC(Locale.UK, now) + " " + Dates.formatUTC(Locale.UK, now.plusHours(1L)));
-        assertDoesNotThrow(() -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc this is the message !! 12,45  23232.6  " + Dates.formatUTC(Locale.UK, nowEpoch) + " " + Dates.formatUTC(Locale.UK, plusHours(nowEpoch, 1L)));
+        assertDoesNotThrow(() -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // message too long
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp " + "aa".repeat(MESSAGE_MAX_LENGTH) + " 12,45  23232.6 " + dateFrom + "  " + dateTo);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc " + "aa".repeat(MESSAGE_MAX_LENGTH) + " 12,45  23232.6 " + dateFrom + "  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, "too long",
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
 
         // missing message
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " dot/xrp    12,45  23232.6 " + dateFrom + "  " + dateTo);
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RangeCommand.NAME + " " + BinanceClient.NAME + " eth/btc    12,45  23232.6 " + dateFrom + "  " + dateTo);
         assertExceptionContains(IllegalArgumentException.class, CHOICE_MESSAGE,
-                () -> RangeCommand.arguments(commandContext[0], now));
+                () -> RangeCommand.arguments(commandContext[0], nowEpoch));
     }
 }

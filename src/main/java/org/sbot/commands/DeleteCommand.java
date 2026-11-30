@@ -61,7 +61,8 @@ public final class DeleteCommand extends CommandAdapter {
             context.noMoreArgs();
             return new Arguments(alertId.get(), null, null, null);
         }
-        String tickerOrPair = requireTickerPairLength(context.args.getMandatoryString(TICKER_PAIR_ARGUMENT));
+        String tickerOrPair = context.args.getMandatoryString(TICKER_PAIR_ARGUMENT);
+        tickerOrPair = DELETE_ALL.equalsIgnoreCase(tickerOrPair) ? DELETE_ALL : requireTickerPairLength(tickerOrPair);
         Type type = context.args.getType(TYPE_ARGUMENT).orElse(null);
         Long ownerId = context.args.getUserId(context.clientType, OWNER_ARGUMENT).orElse(null);
         if(null == type && context.args.getLastArgs(TYPE_ARGUMENT).isPresent()) {
@@ -90,14 +91,14 @@ public final class DeleteCommand extends CommandAdapter {
                 var serverName = switch (context.clientType) {
                     case DISCORD -> guildName(requireNonNull(context.discordMember).getGuild());
                 };
-                notificationsDao.get().addNotification(DeletedNotification.of(context.clientType, Dates.nowUtc(context.clock()), context.locale, alert.userId, alertId, alert.type, alert.pair, serverName, 1L, false));
+                notificationsDao.get().addNotification(DeletedNotification.of(context.clientType, Dates.nowEpoch(context.clock()), context.locale, alert.userId, alertId, alert.type, alert.pair, serverName, 1L, false));
             }
             return Message.of(embedBuilder("Alert " + alertId + " deleted"));
         });
     }
 
     private Message deleteByTypeOwnerOrTickerPair(@NotNull CommandContext context, @NotNull Arguments arguments) {
-        String tickerOrPair = DELETE_ALL.equalsIgnoreCase(arguments.tickerOrPair) ? null : arguments.tickerOrPair.toUpperCase();
+        String tickerOrPair = DELETE_ALL.equalsIgnoreCase(arguments.tickerOrPair) ? null : arguments.tickerOrPair;
         long userId = null != arguments.ownerId ? arguments.ownerId : context.userId;
         var filter = (isPrivateChannel(context) ? SelectionFilter.ofUser(context.clientType, userId, arguments.type) : SelectionFilter.of(context.clientType, context.serverId(), userId, arguments.type))
                 .withTickerOrPair(tickerOrPair);
@@ -107,7 +108,7 @@ public final class DeleteCommand extends CommandAdapter {
                 var serverName = switch (context.clientType) {
                     case DISCORD -> guildName(requireNonNull(context.discordMember).getGuild());
                 };
-                txCtx.notificationsDao().addNotification(DeletedNotification.of(context.clientType, Dates.nowUtc(context.clock()), context.locale, userId, null, arguments.type, arguments.tickerOrPair, serverName, count, false));
+                txCtx.notificationsDao().addNotification(DeletedNotification.of(context.clientType, Dates.nowEpoch(context.clock()), context.locale, userId, null, arguments.type, arguments.tickerOrPair, serverName, count, false));
             }
             return count;
         });

@@ -5,15 +5,15 @@ import net.dv8tion.jda.api.utils.MarkdownUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.sbot.entities.FieldParser;
-import org.sbot.entities.chart.Candlestick;
 import org.sbot.entities.chart.DatedPrice;
-import org.sbot.services.MatchingService.MatchingAlert.MatchingStatus;
+import org.sbot.entities.chart.KLine;
+import org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimal;
 import org.sbot.utils.Tickers;
 
-import java.awt.Color;
-import java.math.BigDecimal;
-import java.time.ZonedDateTime;
+import java.awt.*;
+import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -22,14 +22,15 @@ import java.util.function.LongSupplier;
 
 import static java.util.Objects.requireNonNull;
 import static org.sbot.entities.FieldParser.Type.*;
-import static org.sbot.entities.settings.UserSettings.NO_ID;
 import static org.sbot.entities.alerts.Alert.Field.*;
+import static org.sbot.entities.alerts.Alert.Type.range;
 import static org.sbot.entities.alerts.Alert.Type.trend;
+import static org.sbot.entities.settings.UserSettings.NO_ID;
 import static org.sbot.services.AlertsWatcher.DONE_ALERTS_DELAY_WEEKS;
 import static org.sbot.services.AlertsWatcher.EXPIRED_ALERTS_DELAY_WEEKS;
-import static org.sbot.services.MatchingService.MatchingAlert.MatchingStatus.NOT_MATCHING;
+import static org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus.NOT_MATCHING;
 import static org.sbot.utils.ArgumentValidator.*;
-import static org.sbot.utils.Dates.formatDiscordRelative;
+import static org.sbot.utils.Dates.*;
 import static org.sbot.utils.Tickers.getSymbol;
 
 public abstract class Alert {
@@ -46,7 +47,9 @@ public abstract class Alert {
         }
     }
 
-    public static final BigDecimal MARGIN_DISABLED = BigDecimal.ZERO;
+    public static final long NO_DATE = 0L;
+    public static final long MARGIN_DISABLED = 0L;
+    public static final byte MARGIN_SCALE_DISABLED = 0;
     public static final short DEFAULT_REPEAT = 10;
     public static final short DEFAULT_SNOOZE_HOURS = 8;
     public static final long PRIVATE_MESSAGES = NO_ID;
@@ -54,15 +57,18 @@ public abstract class Alert {
 
     public static final Color DISABLED_COLOR = Color.black;
     public static final Color PRIVATE_COLOR = Color.blue;
+    public static final Color PRIVATE_SNOOZE_COLOR = PRIVATE_COLOR.darker().darker();
     public static final Color PUBLIC_COLOR = Color.green;
+    public static final Color PUBLIC_SNOOZE_COLOR = Color.green.darker().darker();
 
     public enum Field implements FieldParser {
         ID(LONG), TYPE(ALERT_TYPE), CLIENT_TYPE(ALERT_CLIENT_TYPE),
         USER_ID(LONG), SERVER_ID(LONG),
-        CREATION_DATE(ZONED_DATE_TIME), LISTENING_DATE(ZONED_DATE_TIME), LAST_TRIGGER(ZONED_DATE_TIME),
+        CREATION_DATE(LONG), LISTENING_DATE(LONG), LAST_TRIGGER(LONG),
         EXCHANGE(STRING), PAIR(STRING), MESSAGE(STRING),
-        FROM_PRICE(DECIMAL), TO_PRICE(DECIMAL), FROM_DATE(ZONED_DATE_TIME), TO_DATE(ZONED_DATE_TIME),
-        MARGIN(DECIMAL), REPEAT(SHORT), SNOOZE(SHORT);
+        FROM_PRICE(LONG), FROM_PRICE_SCALE(BYTE), TO_PRICE(LONG), TO_PRICE_SCALE(BYTE),
+        FROM_DATE(LONG), TO_DATE(LONG),
+        MARGIN(LONG), MARGIN_SCALE(BYTE), REPEAT(SHORT), SNOOZE(SHORT);
 
         private final Type type;
 
@@ -85,54 +91,61 @@ public abstract class Alert {
     public final long userId;
 
     public final long serverId; // = PRIVATE_ALERT for private channel
-    public final ZonedDateTime creationDate;
-    @Nullable // null when disabled
-    public final ZonedDateTime listeningDate;
+    public final long creationDate;
+    // NO_DATE when disabled
+    public final long listeningDate;
 
-    @Nullable // updated when an alert is raised
-    public final ZonedDateTime lastTrigger;
+    // updated when an alert is raised
+    public final long lastTrigger;
     public final String exchange;
     public final String pair;
     public final String message;
 
-    public final BigDecimal fromPrice;
-    public final BigDecimal toPrice;
-    public final ZonedDateTime fromDate;
-    public final ZonedDateTime toDate;
+    public final long fromPrice;
+    public final long toPrice;
+    public final long fromDate;
+    public final long toDate;
 
-    public final BigDecimal margin;
+    public final long margin;
     public final short repeat;
     public final short snooze;
 
+    public final byte fromPriceScale;
+    public final byte toPriceScale;
+    public final byte marginScale;
 
     protected Alert(long id, @NotNull Type type, @NotNull ClientType clientType, long userId, long serverId,
-                    @NotNull ZonedDateTime creationDate, @Nullable ZonedDateTime listeningDate,
+                    long creationDate, long listeningDate,
                     @NotNull String exchange, @NotNull String pair, @NotNull String message,
-                    @Nullable BigDecimal fromPrice, @Nullable BigDecimal toPrice,
-                    @Nullable ZonedDateTime fromDate, @Nullable ZonedDateTime toDate,
-                    @Nullable ZonedDateTime lastTrigger, @NotNull BigDecimal margin, short repeat, short snooze) {
+                    long fromPrice, byte fromPriceScale, long toPrice, byte toPriceScale,
+                    long fromDate, long toDate, long lastTrigger,
+                    long margin, byte marginScale, short repeat, short snooze) {
         this.id = id;
         this.type = requireNonNull(type, "missing Alert type");
         this.clientType = requireNonNull(clientType, "missing Alert clientType");
         this.userId = userId;
         this.serverId = serverId;
-        this.creationDate = requireNonNull(creationDate);
-        if(null != listeningDate && listeningDate.isBefore(creationDate)) {
+        this.creationDate = requireEpoch(creationDate);
+        if(NO_DATE != listeningDate && listeningDate < creationDate) {
             throw new IllegalArgumentException("listeningDate before creationDate");
         }
-        if(null != lastTrigger && lastTrigger.isBefore(creationDate)) {
+        if(NO_DATE != lastTrigger && lastTrigger < creationDate) {
             throw new IllegalArgumentException("lastTrigger before creationDate");
         }
         this.listeningDate = listeningDate;
         this.lastTrigger = lastTrigger;
-        this.exchange = requireSupportedExchange(exchange.toLowerCase()).intern();
-        this.pair = requirePairFormat(pair.toUpperCase()).intern();
+        var xchange = requireAnyExchange(exchange);
+        this.exchange = xchange.shortName;
+        this.pair = requireExchangePairOrFormat(xchange, pair);
         this.message = requireAlertMessageMaxLength(message);
-        this.fromPrice = requirePriceLength(fromPrice);
-        this.toPrice = requirePriceLength(toPrice);
-        this.fromDate = fromDate;
-        this.toDate = toDate;
-        this.margin = requirePrice(margin);
+        this.fromPrice = requirePositive(fromPrice);
+        this.fromPriceScale = fromPriceScale;
+        this.toPrice = requirePositive(toPrice);
+        this.toPriceScale = toPriceScale;
+        this.fromDate = requirePositive(fromDate);
+        this.toDate = requirePositive(toDate);
+        this.margin = requirePositive(margin);
+        this.marginScale = marginScale;
         this.repeat = repeat;
         this.snooze = requireSnooze(snooze);
     }
@@ -140,21 +153,22 @@ public abstract class Alert {
     protected Alert(@NotNull Map<FieldParser, Object> fields) {
         this((long) fields.get(ID), (Type) fields.get(TYPE), (ClientType) fields.get(CLIENT_TYPE),
                 (long) fields.get(USER_ID), (long) fields.get(SERVER_ID),
-                (ZonedDateTime) fields.get(CREATION_DATE), (ZonedDateTime) fields.get(LISTENING_DATE),
+                (long) fields.get(CREATION_DATE), (long) fields.get(LISTENING_DATE),
                 (String) fields.get(EXCHANGE), (String) fields.get(PAIR), (String) fields.get(MESSAGE),
-                (BigDecimal) fields.get(FROM_PRICE), (BigDecimal) fields.get(TO_PRICE),
-                (ZonedDateTime) fields.get(FROM_DATE), (ZonedDateTime) fields.get(TO_DATE),
-                (ZonedDateTime) fields.get(LAST_TRIGGER), (BigDecimal) fields.get(MARGIN),
+                (long) fields.get(FROM_PRICE), (byte) fields.get(FROM_PRICE_SCALE),
+                (long) fields.get(TO_PRICE), (byte) fields.get(TO_PRICE_SCALE),
+                (long) fields.get(FROM_DATE), (long) fields.get(TO_DATE),
+                (long) fields.get(LAST_TRIGGER), (long) fields.get(MARGIN), (byte) fields.get(MARGIN_SCALE),
                 (short) fields.get(REPEAT), (short) fields.get(SNOOZE));
     }
 
     @NotNull
     protected abstract Alert build(long id, @NotNull ClientType clientType, long userId, long serverId,
-                               @NotNull ZonedDateTime creationDate, @Nullable ZonedDateTime listeningDate,
+                               long creationDate, long listeningDate,
                                @NotNull String exchange, @NotNull String pair, @NotNull String message,
-                               BigDecimal fromPrice, BigDecimal toPrice,
-                               ZonedDateTime fromDate, ZonedDateTime toDate,
-                               @Nullable ZonedDateTime lastTrigger, @NotNull BigDecimal margin,
+                               long fromPrice, byte fromPriceScale, long toPrice, byte toPriceScale,
+                               long fromDate, long toDate,
+                               long lastTrigger, long margin, byte marginScale,
                                short repeat, short snooze);
 
     public Map<Field, Object> fieldsMap() {
@@ -171,10 +185,13 @@ public abstract class Alert {
         fields.put(PAIR, pair);
         fields.put(MESSAGE, message);
         fields.put(FROM_PRICE, fromPrice);
+        fields.put(FROM_PRICE_SCALE, fromPriceScale);
         fields.put(TO_PRICE, toPrice);
+        fields.put(TO_PRICE_SCALE, toPriceScale);
         fields.put(FROM_DATE, fromDate);
         fields.put(TO_DATE, toDate);
         fields.put(MARGIN, margin);
+        fields.put(MARGIN_SCALE, marginScale);
         fields.put(REPEAT, repeat);
         fields.put(SNOOZE, snooze);
         return fields;
@@ -189,7 +206,7 @@ public abstract class Alert {
     }
 
     @NotNull
-    public abstract EmbedBuilder asMessage(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, @NotNull ZonedDateTime now);
+    public abstract EmbedBuilder asMessage(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, long now);
 
     public static boolean isPrivate(long serverId) {
         return PRIVATE_MESSAGES == serverId;
@@ -229,112 +246,121 @@ public abstract class Alert {
         if(NEW_ALERT_ID != this.id) {
             throw new IllegalStateException("Can't update the id of an already stored alert");
         }
-        return build(idGenerator.getAsLong(), clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+        return build(idGenerator.getAsLong(), clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
     public final Alert withServerId(long serverId) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withFromPrice(@NotNull BigDecimal fromPrice) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withFromPrice(@NotNull MutableDecimal fromPrice) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice.mantissa(), fromPrice.exp(), toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withToPrice(@NotNull BigDecimal toPrice) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withToPrice(@NotNull MutableDecimal toPrice) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice.mantissa(), toPrice.exp(), fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withFromDate(@Nullable ZonedDateTime fromDate) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withFromDate(long fromDate) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withToDate(@Nullable ZonedDateTime toDate) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withToDate(long toDate) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
     public final Alert withMessage(@NotNull String message) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withMargin(@NotNull BigDecimal margin) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withMargin(@NotNull MutableDecimal margin) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin.mantissa(), margin.exp(), repeat, snooze);
     }
 
     @NotNull
-    public final Alert withLastTriggerMargin(@Nullable ZonedDateTime lastTrigger, @NotNull BigDecimal margin) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withLastTriggerMargin(long lastTrigger, @NotNull MutableDecimal margin) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin.mantissa(), margin.exp(), repeat, snooze);
     }
 
     public final Alert withSnooze(short snooze) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
     public final Alert withRepeat(short repeat) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withListeningDateSnooze(@Nullable ZonedDateTime listeningDate, short snooze) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withListeningDateSnooze(long listeningDate, short snooze) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withListeningDateRepeat(@Nullable ZonedDateTime listeningDate, short repeat) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withListeningDateRepeat(long listeningDate, short repeat) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withListeningDateFromDate(@Nullable ZonedDateTime listeningDate, @Nullable ZonedDateTime fromDate) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withListeningDateFromDate(long listeningDate, long fromDate) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public final Alert withListeningDateLastTriggerMarginRepeat(@Nullable ZonedDateTime listeningDate, @Nullable ZonedDateTime lastTrigger, @NotNull BigDecimal margin, short repeat) {
-        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+    public final Alert withListeningDateLastTriggerMarginRepeat(long listeningDate, long lastTrigger, @NotNull MutableDecimal margin, short repeat) {
+        return build(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin.mantissa(), margin.exp(), repeat, snooze);
     }
 
     public boolean isEnabled() {
-        return null != listeningDate;
+        return NO_DATE != listeningDate;
     }
 
-    public boolean inSnooze(@NotNull ZonedDateTime now) {
-        requireNonNull(now);
-        return null != listeningDate && listeningDate.isAfter(now) && // alert is in snooze
-                (trend == type || // trend alert always active
-                        null != fromDate && listeningDate.isAfter(fromDate)); // alert should be active
+    public boolean inSnooze(long now) {
+        requireEpoch(now);
+        return NO_DATE != listeningDate && listeningDate > now && // alert is in snooze
+                (trend == type || (range == type && NO_DATE == fromDate) ||
+                        (NO_DATE != fromDate && listeningDate > fromDate));
     }
 
-    protected boolean isListenableCandleStick(@NotNull Candlestick candlestick) {
-        return null != listeningDate && (!listeningDate.isAfter(candlestick.openTime()));
+    protected boolean isListenableKLine(@NotNull KLine kLine) {
+        return NO_DATE != listeningDate && listeningDate <= kLine.openTime();
     }
 
-    protected static boolean isNewerCandleStick(@NotNull Candlestick candlestick, @Nullable Candlestick previousCandlestick) {
-        return null == previousCandlestick ||
-                candlestick.closeTime().isAfter(previousCandlestick.closeTime());
+    protected static boolean isNewerKLine(@NotNull KLine kLine, @Nullable KLine previousKLine) {
+        return null == previousKLine || kLine.closeTime() > previousKLine.closeTime();
     }
 
     @Nullable
-    protected Candlestick filterListenableCandleStick(@Nullable Candlestick previousCandlestick) {
-        return null == previousCandlestick || isListenableCandleStick(previousCandlestick) ? previousCandlestick : null;
+    protected KLine filterListenableKLine(@Nullable KLine previousKLine) {
+        return null == previousKLine || isListenableKLine(previousKLine) ? previousKLine : null;
     }
 
     @NotNull
-    public final EmbedBuilder descriptionMessage(@NotNull ZonedDateTime now, @Nullable String serverName) {
+    public final EmbedBuilder descriptionMessage(long now, @Nullable String serverName) {
+        var color = DISABLED_COLOR;
+        if(isEnabled()) {
+            var inSnooze = listeningDate >= plusMinutes(now, 1L);
+            if(inSnooze) {
+                color = isPrivate(serverId) ? PRIVATE_SNOOZE_COLOR : PUBLIC_SNOOZE_COLOR;
+            } else {
+                color = isPrivate(serverId) ? PRIVATE_COLOR : PUBLIC_COLOR;
+            }
+        }
         return asMessage(NOT_MATCHING, null, now)
-                .setColor(!isEnabled() ? DISABLED_COLOR : isPrivate(serverId) ? PRIVATE_COLOR : PUBLIC_COLOR)
+                .setColor(color)
                 .appendDescription(null != serverName ? "\n\nserver : " + serverName : "");
     }
 
     @NotNull
-    protected final String header(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, @NotNull ZonedDateTime now) {
+    protected final String header(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, long now) {
+        requireEpoch(now);
         String header = matchingStatus.notMatching() ? type.titleName + " Alert set by <@" + userId + '>' :
                 "<@" + userId + ">\nYour " + type.name() + " set";
         return header + " on " + exchange + ' ' + pair +
@@ -342,52 +368,48 @@ public abstract class Alert {
                         MarkdownUtil.quote("*update margin " + id + " 'amount in " + getSymbol(getTicker2()) + "'*") :
                         " was **tested !**") +  "\n\n:rocket: Check out the price !!") +
                 (matchingStatus.notMatching() ? withListeningTime(now) : "") +
-                (matchingStatus.notMatching() ? Optional.ofNullable(lastTrigger)
-                        .map(Dates::formatDiscordRelative)
-                        .map("\n\nRaised "::concat)
-                        .orElse("") :
+                (matchingStatus.notMatching() ? (NO_DATE != lastTrigger ? "\n\nRaised " + formatDiscordRelative(lastTrigger) : "") :
                         Optional.ofNullable(previousClose).map(DatedPrice::price)
                                 .map(price -> Tickers.formatPrice(price, getTicker2()))
-                                .map(price -> "\n\nLast close : " + price + " at " + formatDiscordRelative(previousClose.dateTime()))
+                                .map(price -> "\n\nLast close : " + price + " " + formatDiscordRelative(previousClose.dateTime()))
                                 .orElse(""));    }
 
     @NotNull
     protected final String footer(@NotNull MatchingStatus matchingStatus) {
         int nextRepeat = matchingStatus.notMatching() ? repeat : repeat - 1;
         return "\n* margin / repeat / snooze :\t" +
-                (matchingStatus.notMatching() && hasMargin(margin) ? margin.toPlainString() + ' ' + getSymbol(getTicker2()) : "disabled") +
+                (matchingStatus.notMatching() && hasMargin() ? MutableDecimal.of(margin, marginScale).toString() + ' ' + getSymbol(getTicker2()) : "disabled") +
                 " / " + (nextRepeat < 0 ? "disabled" : nextRepeat) +
                 " / " + snooze + (snooze > 1 ? " hours" : " hour");
     }
 
-    static boolean hasMargin(@NotNull BigDecimal margin) {
-        return MARGIN_DISABLED.compareTo(margin) < 0;
+    boolean hasMargin() {
+        return margin > MARGIN_DISABLED;
     }
 
     public static final String DISABLED = "DISABLED";
 
-    protected final String withListeningTime(@NotNull ZonedDateTime now) {
-        ZonedDateTime expirationDate = null;
+    protected final String withListeningTime(long now) {
+        long expirationDate = NO_DATE;
         String deleteDate = "";
-        if(null != toDate && toDate.isBefore(now)) {
-            expirationDate = toDate.plusWeeks(EXPIRED_ALERTS_DELAY_WEEKS);
-            deleteDate = "  (will be deleted" + (expirationDate.isAfter(now) ? ' ' + Dates.formatDiscordRelative(expirationDate) : "") + ')';
+        if(NO_DATE != toDate && toDate < now) {
+            expirationDate = plusWeeks(toDate, EXPIRED_ALERTS_DELAY_WEEKS);
+            deleteDate = "  (will be deleted" + (expirationDate > now ? ' ' + Dates.formatDiscordRelative(expirationDate) : "") + ')';
         }
         if(!isEnabled()) {
             if(repeat < 0) {
-                var date = (null != lastTrigger ? lastTrigger : creationDate)
-                        .plusWeeks(DONE_ALERTS_DELAY_WEEKS);
-                if(null == expirationDate || date.isBefore(expirationDate)) {
-                    deleteDate = "  (will be deleted" + (date.isAfter(now) ? ' ' + Dates.formatDiscordRelative(date) : "") + ')';
+                var date = (NO_DATE != lastTrigger ? lastTrigger : creationDate) +
+                        Duration.ofDays(7L * DONE_ALERTS_DELAY_WEEKS).toMillis();
+                if(NO_DATE == expirationDate || date < expirationDate) {
+                    deleteDate = "  (will be deleted" + (date > now ? ' ' + Dates.formatDiscordRelative(date) : "") + ')';
                 }
             }
             return "\n\n" + MarkdownUtil.bold(DISABLED) + (deleteDate.isEmpty() ? deleteDate :  MarkdownUtil.italics(deleteDate));
         }
-        requireNonNull(listeningDate);
-        if(listeningDate.isBefore(now.plusMinutes(1L))) {
+        if(listeningDate < plusMinutes(now, 1L)) {
             return deleteDate.isEmpty() ? deleteDate : "\n\n" + MarkdownUtil.italics(deleteDate.trim());
         }
-        return "\n\n" + MarkdownUtil.bold("SNOOZE until " + Dates.formatDiscordRelative(listeningDate)) + MarkdownUtil.italics(deleteDate);
+        return "\n\n" + MarkdownUtil.bold("SNOOZE until " + Dates.formatDiscordRelative(listeningDate)) + (deleteDate.isEmpty() ? deleteDate :  MarkdownUtil.italics(deleteDate));
     }
 
     @Override

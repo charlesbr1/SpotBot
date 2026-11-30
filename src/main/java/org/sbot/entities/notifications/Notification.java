@@ -7,8 +7,7 @@ import org.sbot.entities.FieldParser;
 import org.sbot.entities.Message;
 import org.sbot.entities.alerts.Alert;
 
-import java.awt.Color;
-import java.time.ZonedDateTime;
+import java.awt.*;
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
@@ -17,19 +16,21 @@ import static java.util.Objects.requireNonNull;
 import static org.sbot.entities.FieldParser.format;
 import static org.sbot.entities.notifications.Notification.NotificationStatus.BLOCKED;
 import static org.sbot.entities.notifications.Notification.NotificationStatus.NEW;
+import static org.sbot.utils.ArgumentValidator.requireEpoch;
 
 public abstract class Notification {
 
     static final Logger LOGGER = LogManager.getLogger(Notification.class);
 
-    static final char SOH = 0x1;
+    public static final char SOH = 0x1;
+    public static final String SOH_STRING = "" + SOH;
 
-    public static final long NEW_NOTIFICATION_ID = 0L;
+    public static final long NEW_NOTIFICATION_ID = -1L;
 
     public static final Color NOTIFICATION_COLOR = Color.lightGray;
 
     public enum NotificationStatus {
-        NEW, SENDING, BLOCKED
+        NEW, SENDING, BLOCKED, RETRY
     }
 
     public enum NotificationType {
@@ -41,7 +42,7 @@ public abstract class Notification {
     }
 
     public final long id;
-    public final ZonedDateTime creationDate;
+    public final long creationDate;
     public final NotificationStatus status; // technical field
     public final NotificationType type;
     public final RecipientType recipientType;
@@ -50,9 +51,9 @@ public abstract class Notification {
     public final Map<FieldParser, Object> fields;
 
 
-    protected Notification(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
+    protected Notification(long id, long creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
         this.id = id;
-        this.creationDate = requireNonNull(creationDate);
+        this.creationDate = requireEpoch(creationDate);
         this.status = requireNonNull(status);
         this.type = requireNonNull(type);
         this.recipientType = requireNonNull(recipientType);
@@ -62,7 +63,7 @@ public abstract class Notification {
     }
 
     @NotNull
-    protected abstract Notification build(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields);
+    protected abstract Notification build(long id, long creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields);
 
     @NotNull
     public abstract CharSequence serializedFields();

@@ -8,8 +8,8 @@ import org.jdbi.v3.core.mapper.RowMapper;
 import org.jdbi.v3.core.statement.SqlStatement;
 import org.jdbi.v3.core.statement.StatementContext;
 import org.jetbrains.annotations.NotNull;
-import org.sbot.entities.settings.UserSettings;
 import org.sbot.entities.alerts.ClientType;
+import org.sbot.entities.settings.UserSettings;
 import org.sbot.services.dao.UserSettingsDao;
 import org.sbot.services.dao.sql.jdbi.AbstractJDBI;
 import org.sbot.services.dao.sql.jdbi.JDBIRepository;
@@ -18,7 +18,6 @@ import org.sbot.services.dao.sql.jdbi.JDBITransactionHandler;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.*;
 
 import static java.util.Collections.emptyMap;
@@ -26,7 +25,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 import static org.sbot.services.dao.sql.UserSettingsSQLite.SQL.EXPIRATION_DATE_ARGUMENT;
 import static org.sbot.services.dao.sql.UserSettingsSQLite.SQL.Fields.*;
-import static org.sbot.utils.Dates.parseUtcDateTime;
+import static org.sbot.utils.ArgumentValidator.requireEpoch;
 
 public class UserSettingsSQLite extends AbstractJDBI implements UserSettingsDao {
 
@@ -45,10 +44,10 @@ public class UserSettingsSQLite extends AbstractJDBI implements UserSettingsDao 
 
         String CREATE_TABLE = """
                 CREATE TABLE IF NOT EXISTS user_settings (
-                discord_user_id INTEGER PRIMARY KEY,
-                locale TEXT NOT NULL,
-                timezone TEXT NOT NULL,
-                last_access INTEGER NOT NULL) STRICT
+                discord_user_id BIGINT PRIMARY KEY,
+                locale VARCHAR(10) NOT NULL,
+                timezone VARCHAR(64) NOT NULL,
+                last_access BIGINT NOT NULL)
                 """;
 
         String CREATE_LAST_ACCESS_INDEX = "CREATE INDEX IF NOT EXISTS user_settings_last_access_index ON user_settings (last_access)";
@@ -70,8 +69,7 @@ public class UserSettingsSQLite extends AbstractJDBI implements UserSettingsDao 
             var locale = Optional.ofNullable(rs.getString(LOCALE)).map(Locale::forLanguageTag)
                     .orElseThrow(() -> new IllegalArgumentException("Missing field user locale"));
             var timezone = ZoneId.of(rs.getString(TIMEZONE), ZoneId.SHORT_IDS);
-            var lastAccess = parseUtcDateTime(rs.getTimestamp(LAST_ACCESS))
-                    .orElseThrow(() -> new IllegalArgumentException("Missing field user last_access"));
+            var lastAccess = rs.getLong(LAST_ACCESS);
             return UserSettings.ofDiscordUser(discordUserId, locale, timezone, lastAccess);
         }
     }
@@ -126,7 +124,7 @@ public class UserSettingsSQLite extends AbstractJDBI implements UserSettingsDao 
         if(userIds.isEmpty()) {
             return emptyMap();
         }
-        HashMap<ClientTypeUserId, Locale> result = new HashMap<>(userIds.size());
+        HashMap<ClientTypeUserId, Locale> result = HashMap.newHashMap(userIds.size());
         userIds.stream().collect(groupingBy(ClientTypeUserId::clientType)).forEach((ct, uids) -> {
             switch (ct) {
                 case DISCORD: super.<Long, Locale>queryMap(SQL.SELECT_DISCORD_USER_ID_LOCALE_HAVING_DISCORD_USER_ID_IN,
@@ -164,20 +162,20 @@ public class UserSettingsSQLite extends AbstractJDBI implements UserSettingsDao 
     }
 
     @Override
-    public void updateLastAccess(@NotNull ClientType clientType, long userId, @NotNull ZonedDateTime lastAccess) {
+    public void updateLastAccess(@NotNull ClientType clientType, long userId, long lastAccess) {
         LOGGER.debug("updateLastAccess {} {} {}", clientType, userId, lastAccess);
         switch (clientType) {
             case DISCORD:
-                update(SQL.UPDATE_LAST_ACCESS_OF_DISCORD_USER_ID, Map.of(DISCORD_USER_ID, userId, LAST_ACCESS, lastAccess));
+                update(SQL.UPDATE_LAST_ACCESS_OF_DISCORD_USER_ID, Map.of(DISCORD_USER_ID, userId, LAST_ACCESS, requireEpoch(lastAccess)));
         }
     }
 
     @Override
-    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, @NotNull ZonedDateTime expirationDate) {
+    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, long expirationDate) {
         LOGGER.debug("deleteHavingLastAccessBeforeAndNotInAlerts {} {}", clientType, expirationDate);
         return switch (clientType) {
             case DISCORD -> update(SQL.DELETE_DISCORD_USERS_HAVING_LAST_ACCESS_BEFORE_AND_NOT_IN_ALERTS,
-                    Map.of(EXPIRATION_DATE_ARGUMENT, expirationDate.toInstant().toEpochMilli()));
+                    Map.of(EXPIRATION_DATE_ARGUMENT, requireEpoch(expirationDate)));
         };
     }
 }

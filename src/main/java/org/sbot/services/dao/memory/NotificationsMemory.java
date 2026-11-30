@@ -9,7 +9,6 @@ import org.sbot.entities.notifications.RecipientType;
 import org.sbot.services.dao.BatchEntry;
 import org.sbot.services.dao.NotificationsDao;
 
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,13 +19,14 @@ import static java.util.Objects.requireNonNull;
 import static org.sbot.entities.notifications.Notification.NEW_NOTIFICATION_ID;
 import static org.sbot.entities.notifications.Notification.NotificationStatus.NEW;
 import static org.sbot.services.dao.BatchEntry.longId;
+import static org.sbot.utils.ArgumentValidator.requireEpoch;
 import static org.sbot.utils.ArgumentValidator.requireStrictlyPositive;
 
 public final class NotificationsMemory implements NotificationsDao {
 
     private static final Logger LOGGER = LogManager.getLogger(NotificationsMemory.class);
 
-    private final AtomicLong idGenerator = new AtomicLong(1L);
+    private final AtomicLong idGenerator = new AtomicLong(0L);
 
     private final Map<Long, Notification> notifications = new ConcurrentHashMap<>();
 
@@ -49,6 +49,13 @@ public final class NotificationsMemory implements NotificationsDao {
     public List<Notification> getNewNotifications(long limit) {
         LOGGER.debug("getNewNotifications {}", limit);
         return notifications.values().stream().filter(Notification::isNew).limit(requireStrictlyPositive(limit)).toList();
+    }
+
+    @Override
+    public void requeue(@NotNull NotificationStatus previousStatus) {
+        requireNonNull(previousStatus);
+        notifications.replaceAll((id, notification) ->
+                notification.status == previousStatus ? notification.withStatus(NEW) : notification);
     }
 
     @Override
@@ -90,11 +97,11 @@ public final class NotificationsMemory implements NotificationsDao {
     }
 
     @Override
-    public long deleteHavingCreationDateBefore(@NotNull ZonedDateTime expirationDate) {
+    public long deleteHavingCreationDateBefore(long expirationDate) {
         LOGGER.debug("deleteHavingCreationDateBefore {}", expirationDate);
-        requireNonNull(expirationDate);
+        requireEpoch(expirationDate);
         var toDelete = notifications.values().stream()
-                .filter(notification -> notification.creationDate.isBefore(expirationDate)).toList();
+                .filter(notification -> notification.creationDate < expirationDate).toList();
         notifications.values().removeAll(toDelete);
         return toDelete.size();
     }

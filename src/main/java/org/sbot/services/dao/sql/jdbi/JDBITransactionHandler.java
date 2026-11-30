@@ -23,8 +23,6 @@ public class JDBITransactionHandler {
     private final ReentrantLock lock = new ReentrantLock();
     private volatile Handle handle;
 
-    static final String ENABLE_FOREIGN_KEY_CONSTRAINT = "PRAGMA foreign_keys = ON";
-
     public JDBITransactionHandler(@NotNull TransactionIsolationLevel transactionIsolationLevel) {
         this.transactionIsolationLevel = requireNonNull(transactionIsolationLevel);
     }
@@ -41,7 +39,7 @@ public class JDBITransactionHandler {
         try {
             return synchronizedAccess.get();
         } finally {
-            LOGGER.info("inner tx done in {} μs.", (System.nanoTime() - start) / 1000);
+            LOGGER.debug("inner tx done in {} μs.", (System.nanoTime() - start) / 1000);
             lock.unlock();
         }
     }
@@ -51,10 +49,19 @@ public class JDBITransactionHandler {
         if(null == handle) {
             LOGGER.debug("new tx handler");
             // setup a new tx handler
-            handle = jdbi.open();
-            handle.setTransactionIsolationLevel(transactionIsolationLevel);
-            handle.execute(ENABLE_FOREIGN_KEY_CONSTRAINT);
-            handle.begin();
+            Handle opened = jdbi.open();
+            try {
+                opened.setTransactionIsolationLevel(transactionIsolationLevel);
+                opened.begin();
+                handle = opened;
+            } catch (RuntimeException | Error failure) {
+                try {
+                    opened.close();
+                } catch (RuntimeException | Error closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+                throw failure;
+            }
         }
         return handle;
     }

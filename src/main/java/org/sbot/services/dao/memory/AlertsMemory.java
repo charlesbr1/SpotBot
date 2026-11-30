@@ -9,7 +9,6 @@ import org.sbot.services.dao.AlertsDao;
 import org.sbot.services.dao.BatchEntry;
 import org.sbot.services.dao.UserSettingsDao;
 
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,8 +28,9 @@ import static org.sbot.entities.alerts.Alert.*;
 import static org.sbot.entities.alerts.Alert.Type.range;
 import static org.sbot.entities.alerts.Alert.Type.remainder;
 import static org.sbot.services.dao.BatchEntry.longId;
-import static org.sbot.utils.ArgumentValidator.requirePositive;
-import static org.sbot.utils.ArgumentValidator.requireStrictlyPositive;
+import static org.sbot.utils.ArgumentValidator.*;
+import static org.sbot.utils.Dates.*;
+import static org.sbot.utils.MutableDecimal.ImmutableDecimal.ZERO;
 
 public final class AlertsMemory implements AlertsDao {
 
@@ -59,55 +59,55 @@ public final class AlertsMemory implements AlertsDao {
     }
 
     @Override
-    public long fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(@NotNull String exchange, @NotNull String pair, @NotNull ZonedDateTime now, int checkPeriodMin, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
+    public long fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(@NotNull String exchange, @NotNull String pair, long now, long rangeEndAfter, int checkPeriodMin, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
         LOGGER.debug("fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange {} {} {} {}", exchange, pair, now, checkPeriodMin);
-        requireNonNull(exchange); requireNonNull(pair);
+        requireNonNull(exchange); requireNonNull(pair); requireEpoch(now); requireEpoch(rangeEndAfter);
         long[] read = new long[] {0L};
-        alertsConsumer.accept(havingPastListeningDateWithActiveRange(now, checkPeriodMin, alerts.values().stream()
+        alertsConsumer.accept(havingPastListeningDateWithActiveRange(now, rangeEndAfter, checkPeriodMin, alerts.values().stream()
                 .filter(alert -> alert.exchange.equals(exchange) && alert.pair.equals(pair)))
                 .filter(alert -> ++read[0] != 0));
         return read[0];
     }
 
     @NotNull
-    private Stream<Alert> havingPastListeningDateWithActiveRange(@NotNull ZonedDateTime now, int checkPeriodMin, @NotNull Stream<Alert> alerts) {
-        ZonedDateTime nowPlusOneSecond = now.plusSeconds(1L);
-        ZonedDateTime nowPlusDelta = now.plusMinutes(Math.ceilDiv(requirePositive(checkPeriodMin), 2));
+    private Stream<Alert> havingPastListeningDateWithActiveRange(long now, long rangeEndAfter, int checkPeriodMin, @NotNull Stream<Alert> alerts) {
+        long nowPlusOneSecond = plusSeconds(now, 1L);
+        long nowPlusDelta = plusMinutes(now, Math.ceilDiv(requirePositive(checkPeriodMin), 2));
         return alerts.filter(alert ->
-                (null != alert.listeningDate && !alert.listeningDate.isAfter(nowPlusOneSecond)) &&
-                (alert.type != remainder || alert.fromDate.isBefore(nowPlusDelta)) &&
-                (alert.type != range || (null == alert.toDate || alert.toDate.isAfter(now))));
+                (NO_DATE != alert.listeningDate && alert.listeningDate <= nowPlusOneSecond) &&
+                (alert.type != remainder || alert.fromDate < nowPlusDelta) &&
+                (alert.type != range || (NO_DATE == alert.toDate || alert.toDate > rangeEndAfter)));
     }
 
     @Override
-    public long fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(@NotNull ZonedDateTime expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
+    public long fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(long expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
         LOGGER.debug("fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore {}", expirationDate);
-        requireNonNull(expirationDate);
+        requireEpoch(expirationDate);
         long[] read = new long[] {0L};
         Predicate<Alert> predicate = alert -> alert.repeat < 0 &&
-                    ((null != alert.lastTrigger && alert.lastTrigger.isBefore(expirationDate)) ||
-                    (null == alert.lastTrigger && alert.creationDate.isBefore(expirationDate))) &&
+                    ((NO_DATE != alert.lastTrigger && alert.lastTrigger < expirationDate) ||
+                    (NO_DATE == alert.lastTrigger && alert.creationDate < expirationDate)) &&
                 ++read[0] != 0;
         alertsConsumer.accept(alerts.values().stream().filter(predicate));
         return read[0];
     }
 
     @Override
-    public long fetchAlertsWithoutMessageByTypeHavingToDateBefore(@NotNull Type type, @NotNull ZonedDateTime expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
+    public long fetchAlertsWithoutMessageByTypeHavingToDateBefore(@NotNull Type type, long expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
         LOGGER.debug("fetchAlertsWithoutMessageByTypeHavingToDateBefore {} {}", type, expirationDate);
-        requireNonNull(type); requireNonNull(expirationDate);
+        requireNonNull(type); requireEpoch(expirationDate);
         long[] read = new long[] {0L};
-        Predicate<Alert> typeAndToDateBefore = alert -> alert.type == type && null != alert.toDate &&
-                alert.toDate.isBefore(expirationDate) && ++read[0] != 0;
+        Predicate<Alert> typeAndToDateBefore = alert -> alert.type == type && NO_DATE != alert.toDate &&
+                alert.toDate < expirationDate && ++read[0] != 0;
         alertsConsumer.accept(alerts.values().stream().filter(typeAndToDateBefore));
         return read[0];
     }
 
     @Override
     @NotNull
-    public Map<String, Set<String>> getPairsByExchangesHavingPastListeningDateWithActiveRange(@NotNull ZonedDateTime now, int checkPeriodMin) {
+    public Map<String, Set<String>> getPairsByExchangesHavingPastListeningDateWithActiveRange(long now, int checkPeriodMin) {
         LOGGER.debug("getPairsByExchangesHavingPastListeningDateWithActiveRange {} {}", now, checkPeriodMin);
-        return havingPastListeningDateWithActiveRange(now, checkPeriodMin, alerts.values().stream())
+        return havingPastListeningDateWithActiveRange(requireEpoch(now), now, checkPeriodMin, alerts.values().stream())
                 .collect(groupingBy(Alert::getExchange, mapping(Alert::getPair, toSet())));
     }
 
@@ -214,22 +214,22 @@ public final class AlertsMemory implements AlertsDao {
     }
 
     @Override
-    public void matchedAlertBatchUpdates(@NotNull ZonedDateTime now, @NotNull Consumer<BatchEntry> updater) {
+    public void matchedAlertBatchUpdates(long now, @NotNull Consumer<BatchEntry> updater) {
         LOGGER.debug("matchedAlertBatchUpdates");
-        requireNonNull(now);
+        requireEpoch(now);
         updater.accept(ids -> alerts.computeIfPresent(longId(ids),
                 (id, alert) -> alert.withListeningDateLastTriggerMarginRepeat(
-                        alert.repeat > 0 ? now.plusHours(alert.snooze) : null, // listening date
+                        alert.repeat > 0 ? plusHours(now, alert.snooze) : NO_DATE, // listening date
                         now, // last trigger
-                        MARGIN_DISABLED, (short) (alert.repeat - 1))));
+                        ZERO, (short) (alert.repeat - 1))));
     }
 
     @Override
-    public void marginAlertBatchUpdates(@NotNull ZonedDateTime now, @NotNull Consumer<BatchEntry> updater) {
+    public void marginAlertBatchUpdates(long now, @NotNull Consumer<BatchEntry> updater) {
         LOGGER.debug("marginAlertBatchUpdates");
-        requireNonNull(now);
+        requireEpoch(now);
         updater.accept(ids -> alerts.computeIfPresent(longId(ids),
-                (id, alert) -> alert.withLastTriggerMargin(now, MARGIN_DISABLED)));
+                (id, alert) -> alert.withLastTriggerMargin(now, ZERO)));
     }
 
     @Override

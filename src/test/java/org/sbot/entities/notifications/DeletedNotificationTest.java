@@ -6,6 +6,7 @@ import org.sbot.utils.DatesTest;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.sbot.commands.DeleteCommand.DELETE_ALL;
 import static org.sbot.entities.FieldParser.format;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
 import static org.sbot.entities.alerts.Alert.Type.range;
 import static org.sbot.entities.alerts.AlertTest.TEST_CLIENT_TYPE;
@@ -21,7 +22,7 @@ class DeletedNotificationTest {
     @Test
     void of() {
         var now = DatesTest.nowUtc();
-        assertThrows(NullPointerException.class, () -> DeletedNotification.of(TEST_CLIENT_TYPE, null, DEFAULT_LOCALE, 123L, 321L, range, "tickerOrPair", "serverName", 1L, true));
+        assertThrows(IllegalArgumentException.class, () -> DeletedNotification.of(TEST_CLIENT_TYPE, NO_DATE, DEFAULT_LOCALE, 123L, 321L, range, "tickerOrPair", "serverName", 1L, true));
         assertThrows(NullPointerException.class, () -> DeletedNotification.of(TEST_CLIENT_TYPE, now, null, 123L, 321L, range, "tickerOrPair", "serverName", 1L, true));
         assertThrows(NullPointerException.class, () -> DeletedNotification.of(TEST_CLIENT_TYPE, now, DEFAULT_LOCALE, 123L, 321L, range, null, "serverName", 1L, true));
 

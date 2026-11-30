@@ -47,6 +47,7 @@ import static org.sbot.entities.alerts.ClientType.DISCORD;
 import static org.sbot.entities.notifications.RecipientType.DISCORD_USER;
 import static org.sbot.services.discord.CommandListener.optionsDescription;
 import static org.sbot.utils.ArgumentValidator.START_WITH_DISCORD_USER_ID_PATTERN;
+import static org.sbot.utils.ArgumentValidator.asChannel;
 
 final class EventAdapter extends ListenerAdapter {
 
@@ -117,8 +118,9 @@ final class EventAdapter extends ListenerAdapter {
                 throw new UnsupportedOperationException();
             }
             LOGGER.info("Discord slash command received from user {} : {}, with options {}", event.getUser().getEffectiveName(), event.getName(), event.getOptions());
-            event.deferReply(true).queue();
-            onCommand(CommandContext.of(context, settings, event));
+            var command = CommandContext.of(context, settings, event);
+            event.deferReply(true).queue(hook -> onCommand(command),
+                    failure -> LOGGER.warn("Unable to acknowledge Discord slash command {}", event.getName(), failure));
         } catch (UnsupportedOperationException e) {
             var spotBotChannel = Optional.ofNullable(settings).map(s -> s.serverSettings().spotBotChannel()).orElse(DEFAULT_BOT_CHANNEL);
             event.replyEmbeds(embedBuilder("Sorry !", DISABLED_COLOR,
@@ -130,6 +132,7 @@ final class EventAdapter extends ListenerAdapter {
         } catch (RuntimeException e) {
             LOGGER.warn(() -> "Internal error while processing discord slash command : " + event, e);
             event.replyEmbeds(errorEmbed(event.getUser().getAsMention(), e.getMessage()))
+                    .setEphemeral(true)
                     .queue(m -> m.deleteOriginal().queueAfter(ERROR_REPLY_DELETE_DELAY_SECONDS, TimeUnit.SECONDS));
         }
     }
@@ -150,12 +153,12 @@ final class EventAdapter extends ListenerAdapter {
         try {
             var content = event.getMessage().getContentRaw().strip();
             boolean accept = isPrivateMessage(event.getChannel().getType());
-            if (accept || content.startsWith(context.discord().spotBotUserMention())) {
+            if (accept || startsWithBotMention(content, context.discord().spotBotUserMention())) {
                 command = removeStartingMentions(content);
                 if(!command.isBlank()) {
                     var settings = context.settingsService().accessSettings(DISCORD, event.getAuthor().getIdLong(),
                                     Optional.ofNullable(event.getMember()).map(Member::getGuild).map(Guild::getIdLong).orElse(NO_ID));
-                    accept |= command.startsWith(SetupCommand.NAME); // accept setup command anywhere
+                    accept |= isSetupCommand(command);
                     if (accept || isSpotBotChannel(event.getChannel(), settings.serverSettings().spotBotChannel())) {
                         LOGGER.info("Discord message received from user {} : {}", event.getAuthor().getEffectiveName(), command);
                         onCommand(CommandContext.of(context, settings, event, command));
@@ -185,7 +188,24 @@ final class EventAdapter extends ListenerAdapter {
     }
 
     static boolean isSpotBotChannel(@NotNull MessageChannel channel, @NotNull String spotBotChannel) {
-        return spotBotChannel.equals(channel.getName());
+        requireNonNull(channel);
+        var channelId = asChannel(DISCORD, spotBotChannel);
+        return channelId.isPresent() ? channelId.get() == channel.getIdLong() :
+                channel.getType() == ChannelType.TEXT && spotBotChannel.equals(channel.getName());
+    }
+
+    private static boolean startsWithBotMention(@NotNull String content, @NotNull String botMention) {
+        if (content.startsWith(botMention)) {
+            return true;
+        }
+        var mention = START_WITH_DISCORD_USER_ID_PATTERN.matcher(content);
+        return mention.find() && botMention.equals("<@" + mention.group(1) + '>');
+    }
+
+    private static boolean isSetupCommand(@NotNull String command) {
+        int length = SetupCommand.NAME.length();
+        return command.startsWith(SetupCommand.NAME) &&
+                (command.length() == length || Character.isWhitespace(command.charAt(length)));
     }
 
     @NotNull
@@ -275,6 +295,7 @@ final class EventAdapter extends ListenerAdapter {
         } catch (RuntimeException e) {
             LOGGER.warn(() -> "Internal error while processing discord select interaction : " + event, e);
             event.replyEmbeds(errorEmbed(user.getAsMention(), e.getMessage()))
+                    .setEphemeral(true)
                     .queue(m -> m.deleteOriginal().queueAfter(ERROR_REPLY_DELETE_DELAY_SECONDS, TimeUnit.SECONDS));
         }
     }

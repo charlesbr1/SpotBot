@@ -8,19 +8,20 @@ import org.jetbrains.annotations.NotNull;
 import org.sbot.commands.context.CommandContext;
 import org.sbot.entities.Message;
 import org.sbot.entities.alerts.RangeAlert;
+import org.sbot.exchanges.Exchange;
 import org.sbot.utils.ArgumentValidator;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimal;
 
-import java.math.BigDecimal;
-import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Optional;
 
-import static net.dv8tion.jda.api.interactions.commands.OptionType.NUMBER;
 import static net.dv8tion.jda.api.interactions.commands.OptionType.STRING;
 import static org.sbot.entities.alerts.Alert.*;
-import static org.sbot.exchanges.Exchanges.SUPPORTED_EXCHANGES;
+import static org.sbot.exchanges.Exchange.EXCHANGES;
 import static org.sbot.utils.ArgumentValidator.*;
 import static org.sbot.utils.Dates.NOW_ARGUMENT;
+import static org.sbot.utils.Dates.plusHours;
 
 public final class RangeCommand extends CommandAdapter {
 
@@ -30,21 +31,19 @@ public final class RangeCommand extends CommandAdapter {
 
     static final List<OptionData> optionList = List.of(
             option(STRING, EXCHANGE_ARGUMENT, "the exchange, like binance", true)
-                    .addChoices(SUPPORTED_EXCHANGES.stream().map(e -> new Choice(e, e)).toList()),
+                    .addChoices(EXCHANGES.stream().map(e -> new Choice(e, e)).toList()),
             option(STRING, PAIR_ARGUMENT, "the pair, like EUR/USDT", true)
                     .setMinLength(PAIR_MIN_LENGTH).setMaxLength(PAIR_MAX_LENGTH),
             option(STRING, MESSAGE_ARGUMENT, "a message to show when the alert is raised : add a link to your AT ! (" + MESSAGE_MAX_LENGTH + " chars max)", true)
                     .setMaxLength(MESSAGE_MAX_LENGTH),
-            option(NUMBER, LOW_ARGUMENT, "the low range price", true)
-                    .setMinValue(0d),
-            option(NUMBER, HIGH_ARGUMENT, "the high range price", false)
-                    .setMinValue(0d),
+            option(STRING, LOW_ARGUMENT, "the low range price, using a decimal point or comma", true),
+            option(STRING, HIGH_ARGUMENT, "the high range price, using a decimal point or comma", false),
             option(STRING, FROM_DATE_ARGUMENT, "a date to start the box, expected format : '" + Dates.DATE_TIME_FORMAT.toLowerCase() + "' or 'now+h'", false)
                     .setMinLength(NOW_ARGUMENT.length()),
             option(STRING, TO_DATE_ARGUMENT, "a future date to end the box, expected format : '" + Dates.DATE_TIME_FORMAT.toLowerCase() + "' or 'now+h'", false)
                     .setMinLength(NOW_ARGUMENT.length() + 2));
 
-    record Arguments(String exchange, String pair, String message, BigDecimal low, BigDecimal high, ZonedDateTime fromDate, ZonedDateTime toDate) {}
+    record Arguments(Exchange exchange, String pair, String message, MutableDecimal low, MutableDecimal high, Long fromDate, Long toDate) {}
 
     private static final SlashCommandData options =
             Commands.slash(NAME, DESCRIPTION).addOptions(optionList);
@@ -55,20 +54,20 @@ public final class RangeCommand extends CommandAdapter {
 
     @Override
     public void onCommand(@NotNull CommandContext context) {
-        ZonedDateTime now = Dates.nowUtc(context.clock());
+        var now = Dates.nowEpoch(context.clock());
         var arguments = arguments(context, now);
         LOGGER.debug("{} command - user {}, server {}, arguments {}", NAME, context.userId, context.serverId(), arguments);
         context.reply(range(context, now, arguments), responseTtlSeconds);
     }
 
-    static Arguments arguments(@NotNull CommandContext context, @NotNull ZonedDateTime now) {
-        String exchange = requireSupportedExchange(context.args.getMandatoryString(EXCHANGE_ARGUMENT));
-        String pair = requirePairFormat(context.args.getMandatoryString(PAIR_ARGUMENT).toUpperCase());
+    static Arguments arguments(@NotNull CommandContext context, long now) {
+        Exchange exchange = context.args.getMandatoryExchange(EXCHANGE_ARGUMENT);
+        String pair = context.args.getMandatoryPair(exchange, PAIR_ARGUMENT);
         var reversed = context.args.reversed();
-        ZonedDateTime toDate = reversed.getDateTime(context.locale, context.timezone, context.clock(), TO_DATE_ARGUMENT).orElse(null);
-        ZonedDateTime fromDate = !context.isStringReader() || null != toDate ? reversed.getDateTime(context.locale, context.timezone, context.clock(), FROM_DATE_ARGUMENT).orElse(null) : null;
-        BigDecimal high = reversed.getNumber(HIGH_ARGUMENT).map(ArgumentValidator::requirePrice).orElse(null);
-        BigDecimal low = reversed.getNumber(LOW_ARGUMENT).map(ArgumentValidator::requirePrice).orElse(null);
+        Long toDate = reversed.getDateTime(context.locale, context.timezone, context.clock(), TO_DATE_ARGUMENT).orElse(null);
+        Long fromDate = !context.isStringReader() || null != toDate ? reversed.getDateTime(context.locale, context.timezone, context.clock(), FROM_DATE_ARGUMENT).orElse(null) : null;
+        MutableDecimal high = reversed.getDecimal(HIGH_ARGUMENT).map(ArgumentValidator::requirePrice).orElse(null);
+        MutableDecimal low = reversed.getDecimal(LOW_ARGUMENT).map(ArgumentValidator::requirePrice).orElse(null);
         String message = requireAlertMessageMaxLength(reversed.getLastArgs(MESSAGE_ARGUMENT)
                 .orElseThrow(() -> new IllegalArgumentException("Please add a message to your alert !")));
 
@@ -90,33 +89,37 @@ public final class RangeCommand extends CommandAdapter {
             requireInFuture(now, fromDate);
         }
         if(null != toDate) {
-            requireInFuture(now.plusHours(1L), toDate);
+            requireInFuture(plusHours(now, 1L), toDate);
         }
         return new Arguments(exchange, pair, message, low, high, fromDate, toDate);
     }
 
-    private Message range(@NotNull CommandContext context, @NotNull ZonedDateTime now,
+    private Message range(@NotNull CommandContext context, long now,
                           @NotNull Arguments arguments) {
 
-        ZonedDateTime fromDate = arguments.fromDate;
-        ZonedDateTime toDate = arguments.toDate;
-        BigDecimal low = arguments.low;
-        BigDecimal high = arguments.high;
+        long fromDate = Optional.ofNullable(arguments.fromDate).orElse(NO_DATE);
+        long toDate = Optional.ofNullable(arguments.toDate).orElse(NO_DATE);
+        MutableDecimal low = arguments.low;
+        MutableDecimal high = arguments.high;
 
         if(low.compareTo(high) > 0) { // ensure correct order of prices
             low = high;
             high = arguments.low;
         }
-        if(null != fromDate && null != toDate && fromDate.isAfter(toDate)) { // same for dates
+        if(NO_DATE != fromDate && NO_DATE != toDate && fromDate > toDate) { // same for dates
             fromDate = toDate;
             toDate = arguments.fromDate;
         }
         RangeAlert rangeAlert = new RangeAlert(NEW_ALERT_ID, context.clientType, context.userId,
                 context.serverId(), now, // creation date
-                null != fromDate && fromDate.isAfter(now) ? fromDate : now, // listening date
-                arguments.exchange, arguments.pair, arguments.message, low, high, fromDate, toDate,
-                null, MARGIN_DISABLED, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
-        return saveAlert(context, rangeAlert).map(alert -> createdAlertMessage(context, now, alert))
-                .orElse(userSetupNeeded(context.name, "Unable to create a new alert :"));
+                NO_DATE != fromDate && fromDate > now ? fromDate : now, // listening date
+                arguments.exchange.shortName, arguments.pair, arguments.message,
+                low.mantissa(), low.exp(), high.mantissa(), high.exp(),
+                fromDate, toDate,
+                NO_DATE, MARGIN_DISABLED, MARGIN_SCALE_DISABLED, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return saveAlert(context, rangeAlert).map(alert -> {
+                    subscribePrices(context, now, alert);
+                    return createdAlertMessage(context, now, alert);
+                }).orElse(userSetupNeeded(context.name, "Unable to create a new alert :"));
     }
 }

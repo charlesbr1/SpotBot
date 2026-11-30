@@ -177,7 +177,7 @@ public interface ArgumentValidator {
 
     @NotNull
     static String requireExchangePair(@NotNull Exchange exchange, @NotNull String pair) {
-        var xchangePair = exchange.getPair(pair.toUpperCase());
+        var xchangePair = exchange.getPair(pair.toUpperCase(Locale.ROOT));
         if(null == xchangePair) {
             throw unsupportedPair(pair, false);
         }
@@ -186,9 +186,18 @@ public interface ArgumentValidator {
 
     @NotNull
     static String requirePairFormat(@NotNull String pair) {
-        var upperCasePair = pair.toUpperCase();
-        if(!PAIR_PATTERN.matcher(upperCasePair).matches()) {
+        String upperCasePair = pair.toUpperCase(Locale.ROOT);
+        int slash = upperCasePair.indexOf('/');
+        int quoteLength = upperCasePair.length() - slash - 1;
+        if (slash < TICKER_MIN_LENGTH || slash > TICKER_MAX_LENGTH
+                || quoteLength < TICKER_MIN_LENGTH || quoteLength > TICKER_MAX_LENGTH) {
             throw unsupportedPair(pair, true);
+        }
+        for (int i = 0; i < upperCasePair.length(); i++) {
+            char ch = upperCasePair.charAt(i);
+            if (i != slash && !(ch >= 'A' && ch <= 'Z') && !(ch >= '0' && ch <= '9')) {
+                throw unsupportedPair(pair, true);
+            }
         }
         return upperCasePair;
     }
@@ -212,7 +221,7 @@ public interface ArgumentValidator {
         } else if (tickerPair.length() > TICKER_MAX_LENGTH || tickerPair.isEmpty()) {
             throw unsupportedTickerPair(tickerPair, TICKER_MIN_LENGTH, TICKER_MAX_LENGTH, false);
         }
-        return tickerPair.toUpperCase();
+        return tickerPair.toUpperCase(Locale.ROOT);
     }
 
 

@@ -1,17 +1,24 @@
 package org.sbot.utils;
 
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 
-import static org.sbot.utils.ArgumentValidator.requirePositive;
 import static org.sbot.utils.ArgumentValidator.requireStrictlyPositive;
-import static org.sbot.utils.MutableDecimal.Maths.LONG_TEN_POWERS_TABLE;
 import static org.sbot.utils.MutableDecimal.Maths.*;
 
 
+/**
+ * A decimal represented as a signed long times a power of ten with a signed byte exponent.
+ * Exact operations leave the receiver unchanged if the result cannot be represented.
+ * Rounded operations keep as many digits as fit, round ties away from zero, and saturate
+ * at the signed bounds. Arithmetic and comparisons allocate no objects after thread warm-up.
+ */
 public class MutableDecimal {
+
+    private static final ThreadLocal<ArithmeticBuffer> ARITHMETIC_BUFFER =
+            ThreadLocal.withInitial(ArithmeticBuffer::new);
 
     public static final class ImmutableDecimal extends MutableDecimal {
 
@@ -37,10 +44,6 @@ public class MutableDecimal {
     public static final class OverflowException extends ArithmeticException {
         public OverflowException(boolean exponent) {
             super(exponent ? "Exponent overflow" : "Overflow");
-        }
-        @Override
-        public Throwable fillInStackTrace() {//TODO test check
-            return this;
         }
     }
 
@@ -89,10 +92,6 @@ public class MutableDecimal {
                 Long.MAX_VALUE/1000000000000000000L // 18
         };
 
-        long LONG_MASK = 0xffffffffL;
-        long DIV_NUM_BASE = 1L << 32; // Number base (32 bits)
-
-
         static int digitLength(long value) {
             if(Long.MIN_VALUE == value) {
                 return 19;
@@ -106,38 +105,6 @@ public class MutableDecimal {
             return r >= LONG_TEN_POWERS_TABLE.length || value < LONG_TEN_POWERS_TABLE[r] ? r : r + 1;
         }
 
-        static long multiplyPowerTen(long value, int power) {
-            if (0L == value || power <= 0) {
-                return value;
-            }
-            long tenpower = LONG_TEN_POWERS_TABLE[power];
-            if (1L == value) {
-                return tenpower;
-            }
-            if (absCaped(value) <= THRESHOLDS_TABLE[power]) {
-                return value * tenpower;
-            }
-            // overflow, should not happen here (compareTo)
-            return Long.MAX_VALUE;
-        }
-
-        static boolean isPow2(long value) {
-            if(Long.MIN_VALUE == value) {
-                return false;
-            } // TODO check 0
-            value = value & LONG_MASK;
-            return (value & (value - 1)) == 0L;
-        }
-
-        static int pow10ExactExp(long value) {
-            value = Math.abs(value);
-            for(int i = LONG_TEN_POWERS_TABLE.length; i-- != 0;) {
-                if(LONG_TEN_POWERS_TABLE[i] == value) {
-                    return i;
-                }
-            }
-            return -1;
-        }
     }
 
     protected long mantissa; // mantissa
@@ -193,36 +160,28 @@ public class MutableDecimal {
         return empty().set(mantissa, exp);
     }
 
+    // if the mantissa is for instance xxxx0000, reduce it to xxxx updating exponent accordingly
     public final void shrinkMantissa() {
-        // shrunk scale keeping same precision
+        // increase scale keeping same precision
         while (exp < Byte.MAX_VALUE && 0L != mantissa && 0L == mantissa % 10L) {
             exp((byte) (exp + 1));
             mantissa(mantissa / 10L);
         }
     }
 
-    private static boolean exponentOverflow(int exp) {
-        return (byte) exp != exp;
-    }
-
-    private static byte checkExponent(int exp) {
-        if(exponentOverflow(exp)) {
+    /**
+     * Drops digits from the mantissa, rounding ties away from zero.
+     * For example, rounding 1.235 by one digit yields 1.24.
+     */
+    public void roundHalfUp(int dropDigits) {
+        requireStrictlyPositive(dropDigits);
+        if (dropDigits >= LONG_TEN_POWERS_TABLE.length || dropDigits + exp > Byte.MAX_VALUE) {
             throw new OverflowException(true);
         }
-        return (byte) exp;
-    }
-
-    // drop provided number of digits from significant number (reduce precision)
-    // ex : 1.2345.roundHalfUp(2) = 1.23; 1.2355.roundHalfUp(2) = 1.24
-    // @throws OverflowException if digits > 19 or digits + exp will overflow
-    public void roundHalfUp(int digits) {
-        if(requireStrictlyPositive(digits) + exp > Byte.MAX_VALUE || digits >= LONG_TEN_POWERS_TABLE.length) {
-            throw new OverflowException(true);
-        }
-        var tenPower = LONG_TEN_POWERS_TABLE[digits];
-        long remainder = mantissa % tenPower;
-        remainder = Math.abs(remainder) >= (tenPower >> 1) ? remainder >= 0 ? 1 : -1 : 0;
-        set(remainder + (mantissa / tenPower), (byte) (this.exp + digits));
+        long power = LONG_TEN_POWERS_TABLE[dropDigits];
+        long remainder = mantissa % power;
+        long adjustment = Math.abs(remainder) >= power / 2 ? Long.signum(remainder) : 0;
+        set(mantissa / power + adjustment, (byte) (exp + dropDigits));
     }
 
     public final void max(@NotNull MutableDecimal mutableDecimal) {
@@ -239,70 +198,61 @@ public class MutableDecimal {
         }
     }
 
-    public final int compareAbsTo(@NotNull MutableDecimal mutableDecimal) {
-        return compareTo(absCaped(mantissa), exp, absCaped(mutableDecimal.mantissa), mutableDecimal.exp);
+    public final int compareAbsTo(@NotNull MutableDecimal other) {
+        return compareMagnitude(mantissa, exp, other.mantissa, other.exp);
     }
 
     public final int compareAbsTo(long value) {
-        return compareTo(absCaped(value), exp, absCaped(value), (byte) 0);
+        return compareMagnitude(mantissa, exp, value, 0);
     }
 
-    private static long absCaped(long value) {
-        return Long.MIN_VALUE == value ? Long.MAX_VALUE : (value < 0L ? -value : value);
-    }
-
-    public final int compareTo(@NotNull MutableDecimal mutableDecimal) {
-        return compareTo(mutableDecimal.mantissa, mutableDecimal.exp);
+    public final int compareTo(@NotNull MutableDecimal other) {
+        return compareTo(other.mantissa, other.exp);
     }
 
     public final int compareTo(long value) {
         return compareTo(value, (byte) 0);
     }
 
-    public final int compareTo(long mantissa, byte exp) {
-        return compareTo(this.mantissa, this.exp, mantissa, exp);
+    public final int compareTo(long value, byte exponent) {
+        return compareTo(mantissa, exp, value, exponent);
     }
 
-    private static int compareTo(long mantissa1, byte exp1, long mantissa2, byte exp2) {
-        if (exp1 == exp2) {
-            return mantissa1 != mantissa2 ? ((mantissa1 > mantissa2) ? 1 : -1) : 0;
+    public static int compareTo(long left, byte leftExp, long right, byte rightExp) {
+        if (leftExp == rightExp) {
+            return Long.compare(left, right);
         }
-        int xsign = Long.signum(mantissa1);
-        int ysign = Long.signum(mantissa2);
-        if (xsign != ysign) {
-            return (xsign > ysign) ? 1 : -1;
+        int leftSign = Long.signum(left);
+        int rightSign = Long.signum(right);
+        if (leftSign != rightSign) {
+            return Integer.compare(leftSign, rightSign);
         }
-        if (xsign == 0) {
-            return 0;
-        }
-        int cmp = compareMagnitude(mantissa1, exp1, mantissa2, exp2);
-        return xsign > 0 ? cmp : -cmp;
+        return leftSign * compareMagnitude(left, leftExp, right, rightExp);
     }
 
-    private static int compareMagnitude(long mantissa1, byte exp1, long mantissa2, byte exp2) {
-        if (mantissa1 == 0) {
-            return (mantissa2 == 0) ? 0 : -1;
+    private static int compareMagnitude(long left, int leftExp, long right, int rightExp) {
+        if (left == 0 || right == 0) {
+            return Boolean.compare(left != 0, right != 0);
         }
-        if (mantissa2 == 0) {
-            return 1;
+        long leftMagnitude = Math.abs(left);
+        long rightMagnitude = Math.abs(right);
+        if (leftExp == rightExp) {
+            return Long.compareUnsigned(leftMagnitude, rightMagnitude);
         }
-        int sdiff = exp1 - exp2;
-        if (0 != sdiff) {
-            // Avoid matching scales if the (adjusted) exponents differ
-            long xae = (long) digitLength(mantissa1) + exp1;
-            long yae = (long) digitLength(mantissa2) + exp2;
-            if (xae < yae) {
-                return -1;
-            } else if (xae > yae) {
-                return 1;
-            }
-            if (sdiff < 0) {
-                mantissa2 = multiplyPowerTen(mantissa2, -sdiff);
-            } else {
-                mantissa1 = multiplyPowerTen(mantissa1, sdiff);
-            }
+        int adjusted = Integer.compare(leftExp + digitLength(left), rightExp + digitLength(right));
+        if (adjusted != 0) {
+            return adjusted;
         }
-        return Long.compare(absCaped(mantissa1), absCaped(mantissa2));
+        if (leftExp > rightExp) {
+            return compareScaledMagnitude(leftMagnitude, leftExp - rightExp, rightMagnitude);
+        }
+        return -compareScaledMagnitude(rightMagnitude, rightExp - leftExp, leftMagnitude);
+    }
+
+    private static int compareScaledMagnitude(long left, int difference, long right) {
+        long power = LONG_TEN_POWERS_TABLE[difference];
+        int comparison = Long.compareUnsigned(left, Long.divideUnsigned(right, power));
+        return comparison == 0 && Long.remainderUnsigned(right, power) != 0 ? -1 : comparison;
     }
 
     public final void subtractExact(@NotNull MutableDecimal mutableDecimal) {
@@ -314,21 +264,19 @@ public class MutableDecimal {
     }
 
     public final void subtractExact(long mantissa, byte exp) {
-        boolean overflow = Long.MIN_VALUE == mantissa;
-        add(overflow ? Long.MAX_VALUE : -mantissa, exp, overflow, true);
+        add(mantissa, exp, true, true);
     }
 
-    public final void subtractCaped(@NotNull MutableDecimal mutableDecimal) {
-        subtractCaped(mutableDecimal.mantissa, mutableDecimal.exp);
+    public final void subtractRounded(@NotNull MutableDecimal mutableDecimal) {
+        subtractRounded(mutableDecimal.mantissa, mutableDecimal.exp);
     }
 
-    public final void subtractCaped(long value) {
-        subtractCaped(value, (byte) 0);
+    public final void subtractRounded(long value) {
+        subtractRounded(value, (byte) 0);
     }
 
-    public final void subtractCaped(long mantissa, byte exp) {
-        boolean overflow = Long.MIN_VALUE == mantissa;
-        add(overflow ? Long.MAX_VALUE : -mantissa, exp, overflow, false);
+    public final void subtractRounded(long mantissa, byte exp) {
+        add(mantissa, exp, true, false);
     }
 
     public final void addExact(@NotNull MutableDecimal mutableDecimal) {
@@ -343,85 +291,68 @@ public class MutableDecimal {
         add(mantissa, exp, false, true);
     }
 
-    public final void addCaped(@NotNull MutableDecimal mutableDecimal) {
-        addCaped(mutableDecimal.mantissa, mutableDecimal.exp);
+    public final void addRounded(@NotNull MutableDecimal mutableDecimal) {
+        addRounded(mutableDecimal.mantissa, mutableDecimal.exp);
     }
 
-    public final void addCaped(long value) {
-        addCaped(value, (byte) 0);
+    public final void addRounded(long value) {
+        addRounded(value, (byte) 0);
     }
 
-    public final void addCaped(long mantissa, byte exp) {
+    public final void addRounded(long mantissa, byte exp) {
         add(mantissa, exp, false, false);
     }
 
-    private void add(long mantissa2, byte exp2, boolean carry, boolean exact) {
-        try {
-            int sdiff = addTrivial(mantissa2, exp2, exact);
-            boolean ok = false;
-            if(Byte.MAX_VALUE == sdiff) {
+    private void add(long value, int exponent, boolean subtract, boolean exact) {
+        int commonExp = Math.min(exp, exponent);
+        long left = mantissa;
+        long right = value;
+        int leftShift = exp - commonExp;
+        int rightShift = exponent - commonExp;
+        if (canScale(left, leftShift) && canScale(right, rightShift)) {
+            left = scale(left, leftShift);
+            right = scale(right, rightShift);
+            long result = subtract ? left - right : left + right;
+            long overflow = subtract ? (left ^ right) & (left ^ result) : (left ^ result) & (right ^ result);
+            if (overflow >= 0) {
+                storeNormalized(result, commonExp);
                 return;
-            } else if(0 == sdiff) {
-                ok = add(this.mantissa, mantissa2, this.exp, carry);
-            } else if (sdiff > 0 && absCaped(mantissa2) <= THRESHOLDS_TABLE[sdiff]) {
-                long scaled = multiplyPowerTen(mantissa2, sdiff);
-                ok = add(this.mantissa, scaled, this.exp, carry);
-            } else if(sdiff < 0 && absCaped(this.mantissa) <= THRESHOLDS_TABLE[-sdiff]) {
-                long scaled = multiplyPowerTen(this.mantissa, -sdiff);
-                ok = add(scaled, mantissa2, exp2, carry);
             }
-            if(ok) {
-                return;
-            } else if(exact) {
-                throw new OverflowException(true);
-            }
-            // computing result will overflow, use 128 bits then reduce precision to fit result into a long
-            if (sdiff <= 0) {
-                exp(exp2); // is updated by multiplyAdd128AndSet
-                multiplyAdd128AndSet(this.mantissa, LONG_TEN_POWERS_TABLE[-sdiff], mantissa2, carry, false);
-            } else {
-                multiplyAdd128AndSet(mantissa2, LONG_TEN_POWERS_TABLE[sdiff], this.mantissa, carry, false);
-            }
-        } finally {
-            shrinkMantissa();
         }
+        ArithmeticBuffer buffer = ARITHMETIC_BUFFER.get();
+        boolean negative = buffer.add(mantissa, exp, value, exponent, subtract);
+        buffer.store(this, negative, exact, false);
     }
 
-    private int addTrivial(long mantissa2, byte exp2, boolean exact) {
-        if (0L == this.mantissa) {
-            set(mantissa2, exp2);
-            return Byte.MAX_VALUE; // returns
-        } else if (0L == mantissa2) {
-            return Byte.MAX_VALUE;
+    private static boolean canScale(long value, int shift) {
+        if (value == 0 || shift == 0) {
+            return true;
         }
-        int sdiff = exp2 - this.exp;
-        if (Math.abs(sdiff) >= LONG_TEN_POWERS_TABLE.length) {
-            if (exact) {
-                throw new OverflowException(true);
-            }
-            // precision overflow, keep the biggest absolute result
-            if (compareTo(absCaped(this.mantissa), this.exp, absCaped(mantissa2), exp2) < 0) {
-                set(mantissa2, exp2);
-            }
-            return Byte.MAX_VALUE;
+        if (shift >= LONG_TEN_POWERS_TABLE.length) {
+            return false;
         }
-        return sdiff;
+        long power = LONG_TEN_POWERS_TABLE[shift];
+        return value >= Long.MIN_VALUE / power && value <= THRESHOLDS_TABLE[shift];
     }
 
-    private boolean add(long x, long y, byte scale, boolean carry) {
-        long sum = x + y;
-        if (((sum ^ x) & (sum ^ y)) < 0L && (!carry || (Long.MIN_VALUE != x || Long.MIN_VALUE != y))) {
-                return false;
+    private static long scale(long value, int shift) {
+        return value == 0 ? 0 : value * LONG_TEN_POWERS_TABLE[shift];
+    }
+
+    private void storeNormalized(long value, int exponent) {
+        if (value == 0) {
+            set(0, (byte) 0);
+            return;
         }
-        if(carry) { // reversed Long.MIN_VALUE value adjustment
-            long adjustedSum = sum + 1;
-            if (((adjustedSum ^ sum) & (adjustedSum ^ 1)) < 0L) {
-                return false; // carry created overflow
-            }
-            sum = adjustedSum;
+        while (exponent < Byte.MAX_VALUE && value % 10 == 0) {
+            value /= 10;
+            exponent++;
         }
-        set(sum, scale);
-        return true;
+        set(value, (byte) exponent);
+    }
+
+    private static boolean exponentFits(int exponent) {
+        return exponent >= Byte.MIN_VALUE && exponent <= Byte.MAX_VALUE;
     }
 
     public final void multiplyExact(@NotNull MutableDecimal mutableDecimal) {
@@ -433,82 +364,32 @@ public class MutableDecimal {
     }
 
     public final void multiplyExact(long mantissa, byte exp) {
-        // update scale
-        exp(checkExponent(this.exp + exp));
-        multiply(mantissa, true);
+        multiply(mantissa, this.exp + exp, true);
     }
 
-    public final void multiplyCaped(@NotNull MutableDecimal mutableDecimal) {
-        multiplyCaped(mutableDecimal.mantissa, mutableDecimal.exp);
+    public final void multiplyRounded(@NotNull MutableDecimal mutableDecimal) {
+        multiplyRounded(mutableDecimal.mantissa, mutableDecimal.exp);
     }
 
-    public final void multiplyCaped(long value) {
-        multiplyCaped(value, (byte) 0);
+    public final void multiplyRounded(long value) {
+        multiplyRounded(value, (byte) 0);
     }
 
-    public final void multiplyCaped(long mantissa, byte exp) {
-        // update scale
-        if(exponentOverflow(this.exp + exp)) {
-            if(0L == this.mantissa || 0L == mantissa) {
-                mantissa(0L);
-            } else {
-                setOverflow(this.mantissa >= 0L == mantissa >= 0L, this.exp + exp);
-            }
-            return;
-        }
-        exp((byte) (this.exp + exp));
-        multiply(mantissa, false);
+    public final void multiplyRounded(long mantissa, byte exp) {
+        multiply(mantissa, this.exp + exp, false);
     }
 
-    // divide and overflow or reduce result precision to 64bits capacities
-    private void multiply(long value, boolean exact) {
-        if(value == Long.MAX_VALUE || (value = multiplyTrivial(value)) != Long.MAX_VALUE) {
-            try {
-                mantissa(Math.multiplyExact(this.mantissa, value));
-                shrinkMantissa();
-            } catch (ArithmeticException e) { // overflow, try to reduce precision
-                if (exact) {
-                    throw e;
-                }
-                multiplyAdd128AndSet(this.mantissa, value, 0L, false, false);
-            }
+    private void multiply(long value, int exponent, boolean exact) {
+        long product = mantissa * value;
+        if (mantissa == 0 || value == 0) {
+            set(0, (byte) 0);
+        } else if (exponentFits(exponent) && Math.multiplyHigh(mantissa, value) == (product >> 63)) {
+            storeNormalized(product, exponent);
+        } else {
+            ArithmeticBuffer buffer = ARITHMETIC_BUFFER.get();
+            buffer.multiply(mantissa, value, exponent);
+            buffer.store(this, (mantissa < 0) != (value < 0), exact, false);
         }
-    }
-
-    private long multiplyTrivial(long value) {
-        if (0L == this.mantissa || 0L == value) {
-            mantissa(0L);
-            return Long.MAX_VALUE;
-        } else if (1L == value) { // -1 can overflow (-Long.MIN_VALUE)
-            return Long.MAX_VALUE;
-        }
-        if (isPow2(value)) { // TODO test bench or drop
-            var exponent = Long.numberOfLeadingZeros(this.mantissa);
-            if (exponent > 0) { // perform pow 2 division up to no precision loss
-                var exponent2 = Long.numberOfTrailingZeros(value);
-                var delta = exponent > exponent2 ? 0 : (exponent2 - exponent + 1);
-                mantissa(this.mantissa << (exponent2 - delta));
-                if (0 == delta) {
-                    mantissa(value < 0 ? -this.mantissa : this.mantissa);
-                    return Long.MAX_VALUE;
-                }
-                value >>= (exponent2 - delta);
-            }
-        }
-        int pow10index = pow10ExactExp(value);
-        if (pow10index >= 0) { // value is a pow of ten, do quick scale update without precision loss
-            if (Byte.MAX_VALUE >= exp + pow10index && (Long.MIN_VALUE != this.mantissa || value >= 0)) {
-                exp((byte) (exp + pow10index));
-                mantissa(value < 0 ? -this.mantissa : this.mantissa);
-                return Long.MAX_VALUE;
-            }
-            pow10index = Byte.MAX_VALUE - exp;
-            if (pow10index > 0) {
-                value /= LONG_TEN_POWERS_TABLE[pow10index];
-                exp((byte) (exp + pow10index));
-            }
-        }
-        return value;
     }
 
     public final void divideExact(@NotNull MutableDecimal mutableDecimal) {
@@ -520,404 +401,289 @@ public class MutableDecimal {
     }
 
     public final void divideExact(long mantissa, byte exp) {
-        // update scale
-        exp(checkExponent(this.exp - exp));
-        divide(mantissa, exp, true);
+        divide(mantissa, this.exp - exp, true);
     }
 
-    public final void divideCaped(@NotNull MutableDecimal mutableDecimal) {
-        divideCaped(mutableDecimal.mantissa, mutableDecimal.exp);
+    public final void divideRounded(@NotNull MutableDecimal mutableDecimal) {
+        divideRounded(mutableDecimal.mantissa, mutableDecimal.exp);
     }
 
-    public final void divideCaped(long value) {
-        divideCaped(value, (byte) 0);
+    public final void divideRounded(long value) {
+        divideRounded(value, (byte) 0);
     }
 
 
-    // divide and cap max / min result to MutableDecimal capacities
-    public final void divideCaped(long mantissa, byte exp) {
-        divide(mantissa, exp, false);
+    public final void divideRounded(long mantissa, byte exp) {
+        divide(mantissa, this.exp - exp, false);
     }
 
-    private void divide(long mantissa1, byte exp1, boolean exact) {
-        if(mantissa1 != Long.MAX_VALUE && (mantissa1 = divideTrivial(mantissa1)) == Long.MAX_VALUE) {
+    private void divide(long divisor, int exponent, boolean exact) {
+        requireNonzeroDivisor(divisor);
+        if (mantissa == 0) {
+            set(0, (byte) 0);
+        } else if (exponentFits(exponent) && (mantissa != Long.MIN_VALUE || divisor != -1)
+                && mantissa % divisor == 0) {
+            storeNormalized(mantissa / divisor, exponent);
+        } else {
+            ArithmeticBuffer buffer = ARITHMETIC_BUFFER.get();
+            buffer.setMagnitude(mantissa, exponent);
+            boolean hasTail = buffer.divide(Math.abs(divisor));
+            buffer.store(this, (mantissa < 0) != (divisor < 0), exact, hasTail);
+        }
+    }
+
+    /**
+     * Multiplies and divides with one final rounding, including when the intermediate
+     * product exceeds a signed long.
+     */
+    public final void multiplyDivideRounded(long multiplier, long divisor) {
+        requireNonzeroDivisor(divisor);
+        if (mantissa == 0 || multiplier == 0) {
+            set(0, (byte) 0);
             return;
         }
+        long product = mantissa * multiplier;
+        if ((product != Long.MIN_VALUE || divisor != -1)
+                && Math.multiplyHigh(mantissa, multiplier) == (product >> 63)
+                && product % divisor == 0) {
+            storeNormalized(product / divisor, exp);
+            return;
+        }
+        ArithmeticBuffer buffer = ARITHMETIC_BUFFER.get();
+        if (Math.multiplyHigh(mantissa, multiplier) == (product >> 63)) {
+            buffer.setMagnitude(product, exp);
+        } else {
+            buffer.multiply(mantissa, multiplier, exp);
+        }
+        boolean hasTail = buffer.divide(Math.abs(divisor));
+        buffer.store(this, (mantissa < 0) ^ (multiplier < 0) ^ (divisor < 0), false, hasTail);
+    }
 
-        long quotien, result;
-        try {
-            quotien = result = Math.divideExact(mantissa, mantissa1);
-        } catch (ArithmeticException e) { // divideExact special error case, positive overflow
-            if(exact) {
-                throw e;
+    private void requireNonzeroDivisor(long divisor) {
+        if (divisor == 0) {
+            throw new ArithmeticException(mantissa == 0 ? "Division undefined" : "Division by zero");
+        }
+    }
+
+    /**
+     * An unsigned decimal coefficient in a reusable digit buffer indexed by powers of ten.
+     * The active bounds cover the sum or difference of two byte exponents and up to
+     * 38 product digits. Division generates only the digits needed to round the result.
+     */
+    private static final class ArithmeticBuffer {
+        private static final int MIN_WORK_EXP = 2 * Byte.MIN_VALUE;
+        private static final int MAX_WORK_EXP = 2 * Byte.MAX_VALUE + 39;
+        private static final int ROUNDING_FLOOR = Byte.MIN_VALUE - 1;
+        private final byte[] digits = new byte[MAX_WORK_EXP - MIN_WORK_EXP + 1];
+
+        private int lowest;
+        private int highest;
+
+        private void setMagnitude(long value, int exponent) {
+            lowest = exponent;
+            long remaining = negativeMagnitude(value);
+            do {
+                put(exponent++, (int) -(remaining % 10));
+                remaining /= 10;
+            } while (remaining != 0);
+            highest = exponent - 1;
+        }
+
+        private boolean add(long left, int leftExp, long right, int rightExp, boolean subtract) {
+            boolean negative = left < 0;
+            boolean rightNegative = (right < 0) != subtract;
+            boolean subtractMagnitudes = negative != rightNegative;
+            if (subtractMagnitudes && compareMagnitude(left, leftExp, right, rightExp) < 0) {
+                long savedLeft = left;
+                left = right;
+                right = savedLeft;
+                int savedExp = leftExp;
+                leftExp = rightExp;
+                rightExp = savedExp;
+                negative = rightNegative;
             }
-            setOverflow(true, exp);
-            return;
-        }
-
-        long remainder = mantissa % mantissa1;
-        if(Math.abs(remainder) > 0) { // compute fractional part
-            // reduce the quotient size if possible to let more room for the remainder (figures after the comma)
-            while (0L != quotien && 0L == remainder % 10L && 0L == quotien % 10L) {
-                try {
-                    exp(checkExponent(exp + 1));
-                } catch (ArithmeticException e) { // scale overflow, process with current figures
-                    break;
+            left = negativeMagnitude(left);
+            right = negativeMagnitude(right);
+            lowest = Math.min(leftExp, rightExp);
+            int exponent = lowest;
+            int carry = 0;
+            do {
+                int digit = carry;
+                if (exponent >= leftExp) {
+                    digit -= (int) (left % 10);
+                    left /= 10;
                 }
-                quotien /= 10;
-                remainder /= 10;
+                if (exponent >= rightExp) {
+                    digit += (int) (right % 10) * (subtractMagnitudes ? 1 : -1);
+                    right /= 10;
+                }
+                carry = digit >= 10 ? 1 : digit < 0 ? -1 : 0;
+                put(exponent++, digit - carry * 10);
+            } while (left != 0 || right != 0 || carry != 0);
+            highest = exponent - 1;
+            return negative;
+        }
+
+        private void multiply(long left, long right, int exponent) {
+            int length = digitLength(left) + digitLength(right);
+            lowest = exponent;
+            highest = exponent + length - 1;
+            Arrays.fill(digits, index(lowest), index(highest) + 1, (byte) 0);
+            long leftDigits = negativeMagnitude(left);
+            long rightDigits = negativeMagnitude(right);
+            for (int row = exponent; leftDigits != 0; row++, leftDigits /= 10) {
+                int digit = (int) -(leftDigits % 10);
+                int column = row;
+                int carry = 0;
+                for (long remaining = rightDigits; remaining != 0; remaining /= 10) {
+                    int sum = get(column) + digit * (int) -(remaining % 10) + carry;
+                    put(column++, sum % 10);
+                    carry = sum / 10;
+                }
+                put(column, carry);
             }
-            // find the biggest scale for remainder values (decimals after the comma)
-            int scaleDelta = Math.min(exp - Byte.MIN_VALUE, LONG_TEN_POWERS_TABLE.length - 1);
-            for (var absQuotient = Math.abs(quotien); absQuotient > THRESHOLDS_TABLE[Math.min(scaleDelta, THRESHOLDS_TABLE.length - 1)]; scaleDelta--);
-            scaleDelta -= scaleDelta + digitLength(remainder) - digitLength(mantissa1) > 17 ? 1 : 0;
-            // optimistic division strategy, reducing precision until it fit into long format with supported scale
-            boolean check = false;
-            for(;;) {
-                try {
-                    var pow10 = LONG_TEN_POWERS_TABLE[scaleDelta];
-                    long decimals = multiplyDivide128(remainder, pow10, mantissa1);
-                    long scaled = quotien * pow10;
-                    result = Math.addExact(scaled, decimals);
-                    try {
-                        exp(checkExponent(exp - scaleDelta));
-                    } catch (ArithmeticException e) {
-                        // if scale overflow above byte limits,
-                        // the number is either close to 0, either close to max/min mutable decimal values, depending on scale
-                        // round or cape to max / min, and return
-                        if(exact) {
-                            throw e;
+        }
+
+        private boolean divide(long divisor) {
+            long remainder = 0;
+            int top = MIN_WORK_EXP - 1;
+            int exponent = highest;
+            for (; exponent >= lowest || remainder != 0 && exponent >= roundingFloor(top); exponent--) {
+                int next = exponent >= lowest ? get(exponent) : 0;
+                int quotientDigit;
+                if (remainder >= 0 && remainder <= (Long.MAX_VALUE - next) / 10) {
+                    long partial = remainder * 10 + next;
+                    quotientDigit = (int) Long.divideUnsigned(partial, divisor);
+                    remainder = Long.remainderUnsigned(partial, divisor);
+                } else {
+                    long low = remainder * 10;
+                    long high = Math.unsignedMultiplyHigh(remainder, 10);
+                    long partial = low + next;
+                    if (Long.compareUnsigned(partial, low) < 0) {
+                        high++;
+                    }
+                    quotientDigit = 0;
+                    while (high != 0 || Long.compareUnsigned(partial, divisor) >= 0) {
+                        if (Long.compareUnsigned(partial, divisor) < 0) {
+                            high--;
                         }
-                        setOverflow(mantissa >= 0L == mantissa1 >= 0L, exp - scaleDelta);
-                        return;
+                        partial -= divisor;
+                        quotientDigit++;
                     }
-                    if(!check)
-                        ok++;
-                    break;
-                } catch (ArithmeticException e) { // overflow, reduce fractional precision
-                    // this slow path (one more div) happens in 0.21% of tests
-                    // optimization would be to find a more accurate ten power to use first (scaleDelta)
-                    if(!check)
-                        failing++;
-                    check = true;
-                    scaleDelta--;
+                    remainder = partial;
+                }
+                put(exponent, quotientDigit);
+                if (exponent > top && quotientDigit != 0) {
+                    top = exponent;
                 }
             }
+            // Search past leading zeroes when the quotient is smaller than one.
+            highest = top;
+            lowest = exponent + 1;
+            return remainder != 0;
         }
-        mantissa(result);
-        shrinkMantissa();
-    }
 
-public static long ok = 0L; // TODO remove
-public static long failing = 0L;
+        private static int roundingFloor(int top) {
+            return Math.max(ROUNDING_FLOOR, top - 19);
+        }
 
-    private long divideTrivial(long mantissa1) {
-        if (0L == mantissa1) {   // x/0
-            throw new ArithmeticException(0L == this.mantissa ? "Division undefined" : "Division by zero");
-        } else if (0L == this.mantissa || 1L == mantissa1) { // -1 can overflow (-Long.MIN_VALUE)
-            return Long.MAX_VALUE;
-        } else if ((this.mantissa & 1) == 0 && isPow2(mantissa1)) {
-            var exponent = Long.numberOfTrailingZeros(this.mantissa);
-            var exponent2 = Long.numberOfTrailingZeros(mantissa1);
-            var delta = exponent >= exponent2 ? 0 : exponent2 - exponent;
-            mantissa(this.mantissa >> (exponent2 - delta));
-            if (0 == delta) {
-                mantissa(mantissa1 < 0 ? -this.mantissa : this.mantissa);
-                return Long.MAX_VALUE;
+        private void store(MutableDecimal target, boolean negative, boolean exact, boolean hasTail) {
+            int top = highest;
+            while (top >= lowest && get(top) == 0) {
+                top--;
             }
-            mantissa1 >>= (exponent2 - delta);
-        } else {
-            int pow10index = pow10ExactExp(mantissa1);
-            if (pow10index >= 0) { // divisor is a pow of ten, do quick scale update
-                if (Byte.MIN_VALUE <= this.exp - pow10index && (Long.MIN_VALUE != this.mantissa || mantissa1 >= 0)) {
-                    exp((byte) (this.exp - pow10index));
-                    mantissa(mantissa1 < 0 ? -this.mantissa : this.mantissa);
-                    return Long.MAX_VALUE;
-                }
-                pow10index = this.exp - Byte.MIN_VALUE;
-                mantissa1 /= LONG_TEN_POWERS_TABLE[pow10index];
-                exp((byte) (this.exp - pow10index));
-            }
-        }
-        return mantissa1;
-    }
-
-    // border effect on value & scale fields, they are updated by this function
-    private void multiplyAdd128AndSet(long x, long y, long value, boolean carry, boolean exact) {
-        int sign = Long.signum(x) * Long.signum(y);
-        if(0 == sign) { // trivial case not expected
-            throw new IllegalArgumentException();
-        }
-        int sOverflow = Math.max(digitLength(value), digitLength(x) + digitLength(y)) - LONG_TEN_POWERS_TABLE.length;
-        x = Math.abs(x);
-        y = Math.abs(y); // TODO check caped ? (for multiplication
-        long lo0;
-        if(1L == x || 1L == y) {
-            y = 1L == x ? y : x;
-            x = 0L;
-        } else {
-            lo0 = y & LONG_MASK;
-            long hi0 = x & LONG_MASK;
-            long product = hi0 * lo0;
-            long hi1 = product >>> 32;
-            long lo1 = product & LONG_MASK;
-            x >>>= 32;
-            product = x * lo0 + hi1;
-            hi1 = product & LONG_MASK;
-            lo0 = product >>> 32;
-            y >>>= 32;
-            product = hi0 * y + hi1;
-            hi1 = product & LONG_MASK;
-            lo0 += product >>> 32;
-            hi0 = lo0 >>> 32;
-            lo0 &= LONG_MASK;
-            product = x * y + lo0;
-            lo0 = product & LONG_MASK;
-            hi0 = ((product >>> 32) + hi0) & LONG_MASK;
-            x = hi0 << 32 | lo0;
-            y = hi1 << 32 | lo1;
-        }
-
-        // add the value
-        value = sign > 0 ? value : -value;
-        lo0 = y + value;
-        if ((((y ^ lo0) & (value ^ lo0)) < 0) && (y < 0L || value < 0L)) { // TODO check, use add binary
-            // handle overflow only for underflow, one signed addition do not overflow one unsigned 64 bits
-            x++;
-        }
-        lo0 += carry ? 1 : 0;//TODO check overflow ?
-        y = lo0;
-
-        if (x == 0L && y >= 0L) {
-            mantissa(sign >= 0 ? y : -y);
-            return;
-        }
-        if(exact) {
-            throw new OverflowException(false);
-        }
-        if(x == 0L) { // simple overflow, reduce precision by 1 digit
-            set(divideOrRound128(x, y, 10, sign, null), checkExponent(this.exp + 1));
-        } else {
-            // extended overflow
-            scaleDownAndRound128(x, y, sOverflow, sign);
-        }
-    }
-
-    private void scaleDownAndRound128(long x, long y, int sOverflow, int sign) {
-        // divide the 128 bits value by a power of 10 to have it fit into a long and increase scale accordingly
-        // the result is rounded using the remainder of the division
-        int delta = Math.min(sOverflow, LONG_TEN_POWERS_TABLE.length) - 1;
-        exp(checkExponent(this.exp + delta));
-
-        long save = this.mantissa; // save the value, the instance is used as a buffer to collect the remainder
-        long remainder;
-        try {
-            long div = LONG_TEN_POWERS_TABLE[delta];
-            if (Long.compareUnsigned(x, div) < 0) {
-                y = divideOrRound128(x, y, div, 0, this);
-                x = 0L;
-            } else {
-                var rHi = Long.remainderUnsigned(x, div);
-                x = Long.divideUnsigned(x, div);
-                y = divideOrRound128(rHi, y, div, 0, this);
-            }
-        } finally {
-            // the remainder was set into this.value
-            // it's more straightforward this way than relying on escape analysis to avoid a buffer allocation
-            remainder = this.mantissa;
-            this.mantissa = save; // restore the value
-        }
-
-        boolean minLongValue = x == 0L && sign < 0 && y == Long.MIN_VALUE;
-        if(!minLongValue && (x != 0L || y < 0L)) {
-            // slow path, one more div, it happens in 2.6% of tests, optimization would be to find to a more accurate ten power first (delta)
-            set(divideOrRound128(x, y, 10, sign, null), checkExponent(this.exp + 1));
-        } else {
-            // remainder round
-            remainder = Math.abs(remainder) >= (LONG_TEN_POWERS_TABLE[delta] >> 1) ? 1 : 0;
-            mantissa(sign >= 0 ? y + remainder : -(y + remainder));
-        }
-    }
-
-    private static long multiplyDivide128(long x, long y, long divisor) {
-        // y always > 0
-        int sign = Long.signum(x) * Long.signum(divisor);
-        if(0 == sign) { // x can be 0, fast path
-            return 0L;
-        }
-        x = Math.abs(x);
-        long hi0, lo0;
-        if(1L == requirePositive(y) || 1L == x) {
-            hi0 = 0L;
-            lo0 = 1L == x ? y : x;
-        } else {
-            lo0 = y & LONG_MASK;
-            hi0 = x & LONG_MASK;
-            long product = hi0 * lo0;
-            long hi1 = product >>> 32;
-            long lo1 = product & LONG_MASK;
-            x >>= 32;
-            product = x * lo0 + hi1;
-            hi1 = product & LONG_MASK;
-            lo0 = product >>> 32;
-            y >>>= 32;
-            product = hi0 * y + hi1;
-            hi1 = product & LONG_MASK;
-            lo0 += product >>> 32;
-            hi0 = lo0 >>> 32;
-            lo0 &= LONG_MASK;
-            product = x * y + lo0;
-            hi0 = ((product >>> 32) + hi0) & LONG_MASK;
-            hi0 = hi0 << 32 | (product & LONG_MASK);
-            lo0 = hi1 << 32 | lo1;
-        }
-
-        if(Long.MIN_VALUE == divisor) { // this value can't be abs(), divide it directly
-            long remainder = Long.MAX_VALUE & lo0;
-            lo0 = shift128RightLowBits(hi0, lo0, 63);
-            remainder = remainder >= -(divisor >> 1) ? 1 : 0;
-            return sign * (lo0 + remainder);
-        }
-        return divideOrRound128(hi0, lo0, Math.abs(divisor), sign, null);
-    }
-
-    static long shift128RightLowBits(long nHi, long nLo, int bits) {
-        bits = bits & 127;
-        if(bits != 0) {
-            if (bits < 64) {
-                return (nLo >>> bits) | (nHi << (64 - bits));
-            } else if (bits > 64) {
-                return nHi >>> (bits - 64);
-            } else {
-                return nHi;
-            }
-        } else {
-            return nLo;
-        }
-    }
-
-    // divide 128-bit value by long divisor, knuth
-    // if a remainder buffer is provided, return the unsigned quotient and the remainder filled (sign is ignored)
-    // otherwise return a rounded signed quotient (half up rounding, this may overflow)
-    public static long divideOrRound128(long dividendHi, long dividendLo, long divisor, int sign, @Nullable MutableDecimal remainder) {
-        if (null == remainder && dividendHi >= divisor) { // null == remainder is rounding mode
-            throw new OverflowException(false);
-        }
-
-        int shift = Long.numberOfLeadingZeros(divisor);
-        long tmp = divisor << shift;
-        long v1 = tmp >>> 32;
-        long v0 = tmp & LONG_MASK;
-        tmp = (dividendHi << shift) | (dividendLo >>> 64 - shift);
-        long qHi = dividendLo << shift;
-        dividendHi = qHi >>> 32;
-        dividendLo = qHi & LONG_MASK;
-        qHi = tmp & LONG_MASK;
-
-        // loop 2 times, first time computing qHi then qLo into q
-        for(boolean q0Turn = false; ; q0Turn = true) {
-            long q;
-            if (v1 == 1) {
-                q = tmp;
-                tmp = 0;
-            } else if (tmp >= 0) {
-                q = tmp / v1;
-                tmp = tmp - q * v1;
-            } else { // tmp, q = divRemNegativeLong(tmp, v1)
-                q = (tmp >>> 1) / (v1 >>> 1);
-                tmp = tmp - q * v1;
-                // Correct the approximation
-                while (tmp < 0) {
-                    tmp += v1;
-                    q--;
-                }
-                while (tmp >= v1) {
-                    tmp -= v1;
-                    q++;
-                }
-            }
-            while(q >= DIV_NUM_BASE || ((q * v0 + Long.MIN_VALUE) > (((tmp << 32) | (q0Turn ? dividendLo : dividendHi)) + Long.MIN_VALUE))) {
-                q--;
-                tmp += v1;
-                if (tmp >= DIV_NUM_BASE)
-                    break;
-            }
-
-            if(q0Turn) {
-                // rem = mulsub(dividendHi, dividendLo, v1, v0, q) >>> shift
-                tmp = dividendLo - (q * v0);
-                tmp = ((dividendHi + (tmp >>> 32) - q * v1 << 32) | (tmp & LONG_MASK)) >>> shift;
-                q = qHi << 32 | q;
-                if(null != remainder) {
-                    remainder.mantissa = tmp;
-                } else { // do rounding
-                    q *= sign;
-                    if (tmp != 0) { // HALF_UP rounding
-                        tmp = tmp >= ((divisor >> 1) + (divisor & 1)) ? sign : 0;
-                        q += tmp; // can not overflow
+            long limit = negative ? Long.MIN_VALUE : -Long.MAX_VALUE;
+            if (top >= lowest) {
+                candidate:
+                for (int exponent = Math.max(Byte.MIN_VALUE, top - 18); exponent <= Byte.MAX_VALUE; exponent++) {
+                    // Accumulate as negative to fit the asymmetric signed limit.
+                    long value = 0;
+                    for (int position = top; position >= exponent; position--) {
+                        int digit = position >= lowest ? get(position) : 0;
+                        if (value < limit / 10 || value * 10 < limit + digit) {
+                            continue candidate;
+                        }
+                        value = value * 10 - digit;
                     }
+                    if (exact) {
+                        requireExact(exponent, hasTail);
+                    } else if (exponent - 1 <= top && exponent - 1 >= lowest && get(exponent - 1) >= 5) {
+                        if (value == limit) {
+                            continue;
+                        }
+                        value--;
+                    }
+                    target.storeNormalized(negative ? value : -value, exponent);
+                    return;
                 }
-                return q;
+                if (exact) {
+                    throw new OverflowException(true);
+                }
+                target.set(negative ? Long.MIN_VALUE : Long.MAX_VALUE, Byte.MAX_VALUE);
+            } else {
+                if (exact && hasTail) {
+                    throw new OverflowException(true);
+                }
+                target.set(0, (byte) 0);
             }
-            if(null == remainder && (int) q < 0) { // rounding
-                // result (which is positive and unsigned here) can't fit into signed long
+        }
+
+        private void requireExact(int exponent, boolean hasTail) {
+            if (hasTail) {
                 throw new OverflowException(false);
             }
-            // tmp = mulsub(qHi, dividendHi, v1, v0, q)
-            tmp = dividendHi - (q * v0);
-            tmp = (qHi + (tmp >>> 32) - q * v1 << 32) | (tmp & LONG_MASK);
-            qHi = q;
-            dividendHi = tmp & LONG_MASK;
+            for (int position = Math.min(highest, exponent - 1); position >= lowest; position--) {
+                if (get(position) != 0) {
+                    throw new OverflowException(position < Byte.MIN_VALUE);
+                }
+            }
+        }
+
+        private static long negativeMagnitude(long number) {
+            return number > 0 ? -number : number;
+        }
+
+        private static int index(int exponent) {
+            return exponent - MIN_WORK_EXP;
+        }
+
+        private int get(int exponent) {
+            return digits[index(exponent)];
+        }
+
+        private void put(int exponent, int digit) {
+            digits[index(exponent)] = (byte) digit;
         }
     }
 
     @Override
     public final String toString() {
-        var sb = new StringBuilder(20);
+        var sb = new StringBuilder();
         toPlainString(sb);
         return sb.toString();
     }
 
     public final void toPlainString(@NotNull StringBuilder stringBuilder) {
-        if(0L == mantissa || 0 == exp) {
-            stringBuilder.append(mantissa);
+        int start = stringBuilder.length();
+        stringBuilder.append(mantissa);
+        if (mantissa == 0) {
             return;
         }
-        int signum = Long.signum(mantissa);
-        if(exp > 0) { // No decimal point
-            if(signum == 0) {
-                stringBuilder.append("0");
-                return;
-            }
-            int trailingZeros = exp;
-            stringBuilder.append(mantissa);
-            for (int i = trailingZeros; i-- != 0;) {
+        if (exp >= 0) {
+            for (int i = 0; i < exp; i++) {
                 stringBuilder.append('0');
             }
             return;
         }
-        stringBuilder.append(Math.abs(mantissa));
-        if(Long.MIN_VALUE == mantissa) { // can't be positive
-            stringBuilder.deleteCharAt(0);
-        }
-        fillValueString(stringBuilder, signum, exp);
-    }
-
-    private static void fillValueString(@NotNull StringBuilder intString, int signum, int scale) {
-        /* Insert decimal point */
-        int insertionPoint = intString.length() + scale;
-        if (insertionPoint == 0) {  /* Point goes right before intVal */
-            intString.insert(0, signum < 0 ? "-0." : "0.");
-        } else if (insertionPoint > 0) { /* Point goes inside intVal */
-            intString.insert(insertionPoint, '.');
-            if (signum < 0) {
-                intString.insert(0, '-');
+        int firstDigit = start + (mantissa < 0 ? 1 : 0);
+        int point = stringBuilder.length() + exp;
+        if (point > firstDigit) {
+            stringBuilder.insert(point, '.');
+        } else {
+            for (int i = point; i < firstDigit; i++) {
+                stringBuilder.insert(firstDigit, '0');
             }
-        } else { /* insert zeros between point and significant numbers */
-            for (int i = 0; i < -insertionPoint; i++) {
-                intString.insert(0, '0');
-            }
-            intString.insert(0, signum < 0 ? "-0." : "0.");
+            stringBuilder.insert(firstDigit, "0.");
         }
     }
 

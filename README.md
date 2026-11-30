@@ -1,121 +1,73 @@
-SpotBot Discord Utility
-=======================
+# SpotBot
 
-SpotBot is a Discord utility designed for setting alerts based on the price of an asset reaching a specified range or crossing a trend line, or simply as a reminder for future events.
+SpotBot sends Discord alerts when a Binance Spot pair reaches a price range or a trend line. It also sends scheduled reminders. Use it in your server's configured bot channel or in a direct message.
 
-Asset Definition
-----------------
+## Install and run
 
-An asset is represented by a pair of two tickers, such as ETH/USDT, ADA/BTC, EUR/USD, etc.
+You need a JDK 21 and a Discord bot application. SpotBot uses Binance public market data and requires no Binance API key.
 
-Range Alerts
-----------
+1. In the Discord Developer Portal, enable **Server Members Intent** on the bot. Invite it to your server with the `bot` and `applications.commands` scopes. Give it permission to view its channel, send messages, embed links, and attach files. Mention-based commands and DMs work with Discord's default message-content access. [Discord Gateway documentation](https://docs.discord.com/developers/events/gateway#gateway-intents)
+2. Clone this repository. In the checkout, put the Discord bot token alone in `discord.token`. Keep the file local and restrict access to it.
+3. Review `spotbot.properties`. The default configuration creates an embedded HSQLDB database under `db/`. To launch SpotBot, run the following from the repository root.
 
-A box is a range defined by two prices, optionally with starting and ending dates during which the alert is active.
+   ```sh
+   ./gradlew run
+   ```
 
-Trend Alerts
-------------
+   On Windows, use `gradlew.bat`. You can also download the packaged app or build a standalone launcher with `./gradlew installDist`. From the unpacked app folder or `build/install/SBOT`, put your token and configuration there, and run `bin/SBOT` (Windows `bin\SBOT.bat`). [GitHub Releases](https://github.com/charlesbr1/SpotBot/releases)
 
-A trend is a line defined by two points on a price chart, each having a price and a date or time as coordinates.
+4. Create the default Discord channel `#bot`, or select a different channel using `@SpotBot setup channel #your-channel` as a server administrator. Run `@SpotBot setup` to view the current settings. You can also set `role`, `admin`, and `timezone` with the same command. Use Discord mentions to select channels and roles.
 
-Remainder Alerts
-----------------
+Run `./gradlew run --args="-help"` to see startup options. `-memory` uses temporary storage for development. Property values can be overridden on the command line, for example `-discord.token.file /path/to/discord.token`.
 
-Remainder alerts allow you to receive a notification with a pre-prepared message. This is useful for setting reminders for events you don't want to miss.
+## Use the bot
 
-Price Format
-------------
+| Command | What it does |
+| --- | --- |
+| `/spotbot` | Show help and the command list. |
+| `/quote` | Check the latest price of a Binance pair, such as `BTC/USDT`. |
+| `/range` | Watch a price interval. Enter one price to watch a single level. The start and end dates are optional. |
+| `/trend create` | Watch a line defined by two price and date points. |
+| `/trend price` | Calculate a saved trend alert's price at a date. |
+| `/remainder` | Schedule a reminder with a pair label, a date, and your message. |
+| `/list` | Browse alerts, exchanges, pairs, time zones, and locales. |
+| `/update` | Change an alert or your preferences. |
+| `/delete` | Delete alerts within your permissions. |
+| `/migrate` | Move alerts between a server and DMs within your permissions. |
+| `/uptime` | Show how long the bot has been running. |
 
-Prices can use either a comma or a dot separator and are expected to be positive. For example, 23.6 or 38.2 are valid.
+- Enter prices as decimal text with a dot or comma, for example `0.00000123` or `0,00000123`.
+- Use the date order from your locale and the displayed time zone. UTC is the default. For a day-first locale, use `31/12/2026 18:00` in a slash command or `31/12/2026-18:00` in a text command. `now+1.5` means 90 minutes from now.
+- Set a margin with `/update` to get a pre-alert near a range or trend. The margin uses the quote currency and is cleared after it first triggers.
+- Price alerts default to 10 repeats and an 8-hour snooze. Once repeats are exhausted, the alert is disabled. An alert created in DMs sends notifications to those DMs.
+- The bot matches closed market candles. It checks for due reminders and reconciles subscriptions on the configured schedule. Alerts are delivered asynchronously.
 
-Date Format
------------
+## Operate and upgrade
 
-Dates should be provided in UTC date and time. Discord doesn't provide time zone information, so users need to consider this. The expected format is dd/MM/yyyy-HH:mm, for example, 10/01/2024-03:43.
+Run one bot process per database. To move an existing HSQLDB installation, stop the bot, back up all files for the database together, and point `database.url` at the same database prefix. For example, `jdbc:hsqldb:file:db/spotbot.db;hsqldb.tx=mvcc` uses the prefix `db/spotbot.db`. The earlier public version used SQLite. To migrate that database, stop SpotBot, back up the SQLite file, then run the importer with the source file and a new HSQLDB prefix.
 
-Create a new Alert
---------
+```sh
+./gradlew run --args="--migrate-sqlite spotbot.db db/spotbot.db"
+```
 
-Use the following commands to set new alerts:
+The importer opens SQLite read-only and copies settings, alerts, candle checkpoints, and queued notifications into the new database. Finish any pending SQLite journal or WAL writes before importing. If a row is incompatible, the importer rolls back the data and reports the failing row. Choose an unused destination prefix for each attempt and point `database.url` there after a successful import.
 
-*   `/range`: Create a new range alert.
-*   `/trend`: Create a new trend alert.
-*   `/remainder`: Set a reminder for future events.
+On restart, SpotBot requeues interrupted notification deliveries. A notification can be sent again if Discord accepted the message immediately before the process stopped.
 
-Margin
-------
+## Build and test
 
-Both range and trend alerts can have a margin, which is a value in the currency of the watched asset, such as $1000 on the BTC/USD pair. The margin is added on both sides of a range or a trend to extend them. A pre-alert notifies you when the price reaches this zone.
+```sh
+./gradlew clean test installDist
+```
 
-Snooze
-------
+Tests cover the decimal implementation, market-data decoding and matching, Discord commands, and memory and HSQLDB persistence. The suite runs without a Discord token. GitHub Actions builds the distribution and exercises its help command on JDK 21.
 
-Range and margin alerts have two parameters: `repeat` and `repeat-delay`. These can be set using the commands of the same names.
+The mutable decimal stores a signed 64-bit coefficient and a signed byte power of ten. Exact operations report an unrepresentable result and leave the receiver unchanged. Rounded operations retain the finest representable precision, with ties rounded away from zero and overflow saturated. The buffer-based price parser accepts up to 18 significant digits and 128 fractional places. Decimal arithmetic and parsing reuse state after warm-up. Database calls, notification creation, and the underlying network libraries manage their own allocations.
 
-*   `repeat`: The number of times a triggered alert will be rethrown (default: 10).
-*   `repeat-delay`: The time in hours to wait before the alert can be raised again (default: 8 hours).
+## Contributions
 
-Channel Usage
--------------
+Open an issue with the observed behavior and steps to reproduce it. Run the test suite before submitting changes.
 
-This bot works exclusively in the channel #test of your Discord server. You can also use it from your private channel. When an alert occurs, the owner is notified on the channel where the alert was created. Alerts set using a private channel remain confidential.
+## License
 
-You may join the role @SpotBot to get notified of each alert occurring on #test of your Discord server.
-
-For a description of available commands, use:
-
-
-`/spotbot commands`
-
-For example usages of these commands, use:
-
-
-`/spotbot examples`
-
-### Commands
-
-*   `/list`: List supported exchanges, pairs, or currently set alerts.
-*   `/owner`: Show alerts defined by a specific user on a ticker or a pair.
-*   `/pair`: Show alerts defined on a specific ticker or pair.
-*   `/repeat`: Update the number of times an alert will be rethrown (0 to disable).
-*   `/repeat-delay`: Update the delay to wait before the next repeat of the alert, in hours (0 will set to default 8 hours).
-*   `/margin`: Set a margin for the alert that will warn once reached (0 to disable).
-*   `/message`: Update the message shown when the alert is triggered.
-*   `/delete`: Delete an alert (only the alert owner or an admin is allowed to do it).
-*   `/remainder`: Set a remainder related to a pair to be triggered in the future.
-
-Uptime
-------
-
-
-`/uptime`
-
-Returns the time since this bot is up.
-
-Timezone Conversion
--------------------
-
-
-`/timezone`
-
-Converts a date time into the UTC time zone, helping with commands that expect a date in UTC.
-
-Parameters:
-
-*   `zone`: 'now' to get the current UTC time, 'list' to get available time zones, or the time zone of your date.
-*   `date`: (optional) A date to convert to UTC, expected format: dd/MM/yyyy-HH:mm.
-
-
-Installation and Usage
-----------------------
-
-
-Support and Contributions
--------------------------
-
-Feel free to open issues for bug reports, feature requests, or general feedback. Contributions via pull requests are also welcome.
-
-License
--------
-
-This project is licensed under the MIT License.
+The project is licensed under the MIT License.

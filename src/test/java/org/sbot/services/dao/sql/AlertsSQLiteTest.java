@@ -9,10 +9,8 @@ import org.sbot.services.dao.sql.jdbi.AbstractJDBI;
 import org.sbot.services.dao.sql.jdbi.JDBIRepository;
 import org.sbot.services.dao.sql.jdbi.JDBITransactionHandler;
 import org.sbot.utils.DatesTest;
+import org.sbot.utils.MutableDecimalParser;
 
-import java.math.BigDecimal;
-import java.time.ZonedDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -28,6 +26,7 @@ import static org.sbot.services.dao.sql.AlertsSQLite.SQL.Fields.*;
 import static org.sbot.services.dao.sql.AlertsSQLite.SQL.TICKER_OR_PAIR_ARGUMENT;
 import static org.sbot.services.dao.sql.jdbi.JDBIRepositoryTest.fakeJdbi;
 import static org.sbot.services.dao.sql.jdbi.JDBIRepositoryTest.loadTransactionalDao;
+import static org.sbot.utils.Dates.*;
 
 class AlertsSQLiteTest extends AlertsDaoTest {
 
@@ -147,21 +146,23 @@ class AlertsSQLiteTest extends AlertsDaoTest {
         var alert = createTestAlert();
         var parameters = AlertsSQLite.updateParametersOf(alert.withServerId(serverId), EnumSet.of(UpdateField.SERVER_ID));
         assertEquals(Map.of(SERVER_ID, serverId), parameters);
-        ZonedDateTime date = DatesTest.nowUtc().truncatedTo(ChronoUnit.MILLIS);
+        long date = DatesTest.nowUtc();
         parameters = AlertsSQLite.updateParametersOf(alert.withListeningDateRepeat(date, alert.repeat), EnumSet.of(UpdateField.LISTENING_DATE));
         assertEquals(Map.of(LISTENING_DATE, date), parameters);
-        parameters = AlertsSQLite.updateParametersOf(alert.withFromPrice(new BigDecimal("34.3434")), EnumSet.of(UpdateField.FROM_PRICE));
-        assertEquals(Map.of(FROM_PRICE, new BigDecimal("34.3434")), parameters);
-        parameters = AlertsSQLite.updateParametersOf(alert.withToPrice(new BigDecimal("134.3434")), Set.of(UpdateField.TO_PRICE));
-        assertEquals(Map.of(TO_PRICE, new BigDecimal("134.3434")), parameters);
+        parameters = AlertsSQLite.updateParametersOf(alert.withFromPrice(MutableDecimalParser.parse("34.3434")), EnumSet.of(UpdateField.FROM_PRICE));
+        var result = MutableDecimalParser.parse("34.3434");
+        assertEquals(Map.of(FROM_PRICE, result.mantissa(), FROM_PRICE_SCALE, result.exp()), parameters);
+        parameters = AlertsSQLite.updateParametersOf(alert.withToPrice(MutableDecimalParser.parse("134.3434")), Set.of(UpdateField.TO_PRICE));
+        result = MutableDecimalParser.parse("134.3434");
+        assertEquals(Map.of(TO_PRICE, result.mantissa(), TO_PRICE_SCALE, result.exp()), parameters);
         parameters = AlertsSQLite.updateParametersOf(alert.withFromDate(date), EnumSet.of(UpdateField.FROM_DATE));
         assertEquals(Map.of(FROM_DATE, date), parameters);
-        parameters = AlertsSQLite.updateParametersOf(alert.withToDate(date.plusHours(3L)), Set.of(UpdateField.TO_DATE));
-        assertEquals(Map.of(TO_DATE, date.plusHours(3L)), parameters);
+        parameters = AlertsSQLite.updateParametersOf(alert.withToDate(plusHours(date, 3L)), Set.of(UpdateField.TO_DATE));
+        assertEquals(Map.of(TO_DATE, plusHours(date, 3L)), parameters);
         parameters = AlertsSQLite.updateParametersOf(alert.withMessage("new messs test"), EnumSet.of(UpdateField.MESSAGE));
         assertEquals(Map.of(MESSAGE, "new messs test"), parameters);
-        parameters = AlertsSQLite.updateParametersOf(alert.withMargin(new BigDecimal("4")), Set.of(UpdateField.MARGIN));
-        assertEquals(Map.of(MARGIN, new BigDecimal("4")), parameters);
+        parameters = AlertsSQLite.updateParametersOf(alert.withMargin(MutableDecimalParser.parse("4")), Set.of(UpdateField.MARGIN));
+        assertEquals(Map.of(MARGIN, 4L, MARGIN_SCALE, (byte) 0), parameters);
         parameters = AlertsSQLite.updateParametersOf(alert.withListeningDateRepeat(alert.listeningDate, (short) 2), EnumSet.of(UpdateField.REPEAT));
         assertEquals(Map.of(REPEAT, (short) 2), parameters);
         parameters = AlertsSQLite.updateParametersOf(alert.withSnooze((short) 23), Set.of(UpdateField.SNOOZE));
@@ -169,12 +170,12 @@ class AlertsSQLiteTest extends AlertsDaoTest {
 
         parameters = AlertsSQLite.updateParametersOf(alert
                         .withSnooze((short) 223)
-                        .withFromPrice(new BigDecimal("99"))
-                        .withToPrice(new BigDecimal("199"))
+                        .withFromPrice(MutableDecimalParser.parse("99"))
+                        .withToPrice(MutableDecimalParser.parse("199"))
                         .withMessage("updated")
                         .withServerId(999L)
-                        .withToDate(date.plusHours(31L))
-                        .withFromDate(date.minusMinutes(7L)),
+                        .withToDate(plusHours(date, 31L))
+                        .withFromDate(minusMinutes(date, 7L)),
                 EnumSet.of(
                         UpdateField.SNOOZE,
                         UpdateField.FROM_PRICE,
@@ -184,17 +185,19 @@ class AlertsSQLiteTest extends AlertsDaoTest {
                         UpdateField.TO_DATE,
                         UpdateField.FROM_DATE));
         assertEquals(Map.of(SNOOZE, (short) 223,
-                FROM_PRICE, new BigDecimal("99"),
-                TO_PRICE, new BigDecimal("199"),
+                FROM_PRICE, MutableDecimalParser.parse("99").mantissa(),
+                FROM_PRICE_SCALE, MutableDecimalParser.parse("99").exp(),
+                TO_PRICE, MutableDecimalParser.parse("199").mantissa(),
+                TO_PRICE_SCALE, MutableDecimalParser.parse("199").exp(),
                 MESSAGE, "updated",
                 SERVER_ID, 999L,
-                TO_DATE, date.plusHours(31L),
-                FROM_DATE, date.minusMinutes(7L)), parameters);
+                TO_DATE, plusHours(date, 31L),
+                FROM_DATE, minusMinutes(date, 7L)), parameters);
 
         parameters = AlertsSQLite.updateParametersOf(alert
-                        .withListeningDateRepeat(date.plusMinutes(666L), (short) 3)
+                        .withListeningDateRepeat(plusMinutes(date, 666L), (short) 3)
                         .withSnooze((short) 54)
-                        .withFromPrice(new BigDecimal("1.2"))
+                        .withFromPrice(MutableDecimalParser.parse("1.2"))
                         .withMessage("updated again"),
                 Set.of(
                         UpdateField.LISTENING_DATE,
@@ -202,10 +205,11 @@ class AlertsSQLiteTest extends AlertsDaoTest {
                         UpdateField.SNOOZE,
                         UpdateField.FROM_PRICE,
                         UpdateField.MESSAGE));
-        assertEquals(Map.of(LISTENING_DATE, date.plusMinutes(666L),
+        assertEquals(Map.of(LISTENING_DATE, plusMinutes(date, 666L),
                 REPEAT, (short) 3,
                 SNOOZE, (short) 54,
-                FROM_PRICE, new BigDecimal("1.2"),
+                FROM_PRICE, MutableDecimalParser.parse("1.2").mantissa(),
+                FROM_PRICE_SCALE, MutableDecimalParser.parse("1.2").exp(),
                 MESSAGE, "updated again"), parameters);
     }
 

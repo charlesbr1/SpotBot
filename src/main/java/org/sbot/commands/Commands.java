@@ -18,5 +18,6 @@ public interface Commands {
             new RemainderCommand(),
             new MigrateCommand(),
             new QuoteCommand(),
+            new SetupCommand(),
             new UpTimeCommand());
 }

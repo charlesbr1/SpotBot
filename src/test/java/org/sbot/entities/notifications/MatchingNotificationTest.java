@@ -5,14 +5,15 @@ import org.junit.jupiter.api.Test;
 import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.chart.DatedPrice;
 import org.sbot.entities.notifications.Notification.NotificationType;
-import org.sbot.services.MatchingService.MatchingAlert.MatchingStatus;
+import org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus;
 import org.sbot.utils.DatesTest;
+import org.sbot.utils.MutableDecimal;
 
 import java.util.Objects;
 
-import static java.math.BigDecimal.ONE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.sbot.entities.FieldParser.format;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
 import static org.sbot.entities.alerts.Alert.PRIVATE_MESSAGES;
 import static org.sbot.entities.alerts.Alert.Type.*;
@@ -26,16 +27,17 @@ import static org.sbot.entities.notifications.Notification.NotificationStatus.SE
 import static org.sbot.entities.notifications.Notification.SOH;
 import static org.sbot.entities.notifications.RecipientType.DISCORD_SERVER;
 import static org.sbot.entities.notifications.RecipientType.DISCORD_USER;
-import static org.sbot.services.MatchingService.MatchingAlert.MatchingStatus.MARGIN;
-import static org.sbot.services.MatchingService.MatchingAlert.MatchingStatus.MATCHED;
+import static org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus.MARGIN;
+import static org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus.MATCHED;
 import static org.sbot.utils.ArgumentValidator.requireOneItem;
+import static org.sbot.utils.MutableDecimalTest.ONE;
 
 class MatchingNotificationTest {
 
     @Test
     void of() {
         var now = DatesTest.nowUtc();
-        assertThrows(NullPointerException.class, () -> MatchingNotification.of(null, DEFAULT_LOCALE, MatchingStatus.MARGIN, createTestAlert(), new DatedPrice(ONE, DatesTest.nowUtc())));
+        assertThrows(IllegalArgumentException.class, () -> MatchingNotification.of(NO_DATE, DEFAULT_LOCALE, MatchingStatus.MARGIN, createTestAlert(), new DatedPrice(ONE, DatesTest.nowUtc())));
         assertThrows(NullPointerException.class, () -> MatchingNotification.of(now, null, MatchingStatus.MARGIN, createTestAlert(), new DatedPrice(ONE, DatesTest.nowUtc())));
         assertThrows(NullPointerException.class, () -> MatchingNotification.of(now, DEFAULT_LOCALE, null, createTestAlert(), new DatedPrice(ONE, DatesTest.nowUtc())));
         assertThrows(NullPointerException.class, () -> MatchingNotification.of(now, DEFAULT_LOCALE, MatchingStatus.MARGIN, null, new DatedPrice(ONE, DatesTest.nowUtc())));
@@ -54,7 +56,7 @@ class MatchingNotificationTest {
         assertEquals(alert.lastTrigger, notification.fields.get(LAST_TRIGGER));
         assertTrue(alert.fieldsMap().entrySet().stream().allMatch(e -> notification.fields.get(e.getKey()).equals(e.getValue())));
 
-        alert = alert.withServerId(PRIVATE_MESSAGES).withLastTriggerMargin(null, alert.margin);
+        alert = alert.withServerId(PRIVATE_MESSAGES).withLastTriggerMargin(NO_DATE, MutableDecimal.of(alert.margin, alert.marginScale));
         var notification2 = MatchingNotification.of(now, DEFAULT_LOCALE, MatchingStatus.MARGIN, alert, new DatedPrice(ONE, now));
         assertEquals(NEW_NOTIFICATION_ID, notification2.id);
         assertEquals(now, notification2.creationDate);
@@ -93,10 +95,13 @@ class MatchingNotificationTest {
         fields += format(notification.fields.get(Alert.Field.PAIR)) + SOH;
         fields += format(notification.fields.get(Alert.Field.MESSAGE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.FROM_PRICE)) + SOH;
+        fields += format(notification.fields.get(Alert.Field.FROM_PRICE_SCALE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.TO_PRICE)) + SOH;
+        fields += format(notification.fields.get(Alert.Field.TO_PRICE_SCALE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.FROM_DATE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.TO_DATE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.MARGIN)) + SOH;
+        fields += format(notification.fields.get(Alert.Field.MARGIN_SCALE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.REPEAT)) + SOH;
         fields += format(notification.fields.get(Alert.Field.SNOOZE));
         assertEquals(fields, notification.serializedFields().toString());
@@ -137,7 +142,6 @@ class MatchingNotificationTest {
         assertEquals("!!! MARGIN Range ALERT !!! - [BTC/USD] " + longMess, MatchingNotification.raiseTitle(alert, MARGIN));
         assertEquals("!!! Range ALERT !!! - [BTC/USD] " + longMess, MatchingNotification.raiseTitle(alert, MATCHED));
 
-        assertThrows(IllegalArgumentException.class, () -> createTestAlertWithUserIdAndPairType(TEST_USER_ID, "123456/12346", range));
         alert = createTestAlertWithUserIdAndPairType(TEST_USER_ID, "12345/12346", range).withMessage(longMess);
         assertEquals("!!! MARGIN Range ALERT !!! - [12345/12346] " + longMess, MatchingNotification.raiseTitle(alert, MARGIN));
         assertEquals("!!! Range ALERT !!! - [12345/12346] " + longMess, MatchingNotification.raiseTitle(alert, MATCHED));

@@ -57,14 +57,14 @@ public interface Dates {
 
     static long parse(@NotNull Locale locale, @Nullable ZoneId timezone, @NotNull Clock clock, @NotNull String dateTime) {
         dateTime = dateTime.strip();
-        return dateTime.toLowerCase().startsWith(NOW_ARGUMENT) ?
+        return dateTime.regionMatches(true, 0, NOW_ARGUMENT, 0, NOW_ARGUMENT.length()) ?
                 plusMinutes(nowEpoch(clock), parseOffsetInMinutes(dateTime)) :
                 parseDateTime(locale, timezone, dateTime).toInstant().toEpochMilli();
     }
 
     static ZonedDateTime parseDateTime(@NotNull Locale locale, @Nullable ZoneId timezone, @NotNull Clock clock, @NotNull String dateTime) {
         dateTime = dateTime.strip();
-        return dateTime.toLowerCase().startsWith(NOW_ARGUMENT) ?
+        return dateTime.regionMatches(true, 0, NOW_ARGUMENT, 0, NOW_ARGUMENT.length()) ?
                 nowUtc(clock).plusMinutes(parseOffsetInMinutes(dateTime)) :
                 parseDateTime(locale, timezone, dateTime);
     }
@@ -92,15 +92,15 @@ public interface Dates {
                 throw new DateTimeParseException("Malformed now offset", nowTime, nowTime.length() - offsetHours.length());
             }
             try {
-                var value = Double.parseDouble(offsetHours.replaceFirst(",", "."));
-                if(Double.isNaN(value)) {
-                    throw new NumberFormatException("NaN value");
+                var value = Double.parseDouble(offsetHours.replace(',', '.'));
+                if (!Double.isFinite(value)) {
+                    throw new NumberFormatException("Offset must be finite");
                 }
                 offset = (long) (value * 60d);
             } catch (NumberFormatException e) {
                 throw new DateTimeParseException("Malformed now offset", nowTime, nowTime.length() - offsetHours.length(), e);
             }
-            if(Math.abs(offset) > ONE_CENTURY_MINUTES) {
+            if (offset < -ONE_CENTURY_MINUTES || offset > ONE_CENTURY_MINUTES) {
                 throw new DateTimeParseException("Offset too far, can't be more than one century : " + ONE_CENTURY_MINUTES / 60 + " hours", nowTime, nowTime.length() - offsetHours.length());
             }
         }

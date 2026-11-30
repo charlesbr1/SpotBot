@@ -6,7 +6,6 @@ import org.sbot.entities.FieldParser;
 import org.sbot.entities.Message;
 import org.sbot.entities.alerts.ClientType;
 
-import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -41,15 +40,15 @@ public final class UpdatedNotification extends Notification {
         }
     }
 
-    private UpdatedNotification(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
+    private UpdatedNotification(long id, long creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
         super(id, creationDate, status, UPDATED, recipientType, recipientId, locale, fields);
     }
 
-    public UpdatedNotification(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull String fields) {
+    public UpdatedNotification(long id, long creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull String fields) {
         this(id, creationDate, status, recipientType, recipientId, locale, fieldsOf(fields, Field.values(), false));
     }
 
-    public static UpdatedNotification of(@NotNull ClientType clientType, @NotNull ZonedDateTime now, @NotNull Locale locale, long userId, @Nullable Long alertId, @NotNull String field, @NotNull String newValue, @NotNull String serverName) {
+    public static UpdatedNotification of(@NotNull ClientType clientType, long now, @NotNull Locale locale, long userId, @Nullable Long alertId, @NotNull String field, @NotNull String newValue, @NotNull String serverName) {
         Map<FieldParser, Object> fields = new HashMap<>();
         fields.put(ALERT_ID, requireNonNull(alertId));
         fields.put(FIELD, requireNonNull(field));
@@ -61,7 +60,7 @@ public final class UpdatedNotification extends Notification {
 
     @Override
     @NotNull
-    protected UpdatedNotification build(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
+    protected UpdatedNotification build(long id, long creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
         return new UpdatedNotification(id, creationDate, status, recipientType, recipientId, locale, fields);
     }
 

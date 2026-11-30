@@ -7,7 +7,6 @@ import org.sbot.entities.Message;
 import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.alerts.ClientType;
 
-import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -47,15 +46,15 @@ public final class DeletedNotification extends Notification {
         }
     }
 
-    private DeletedNotification(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
+    private DeletedNotification(long id, long creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
         super(id, creationDate, status, DELETED, recipientType, recipientId, locale, fields);
     }
 
-    public DeletedNotification(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull String fields) {
+    public DeletedNotification(long id, long creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull String fields) {
         this(id, creationDate, status, recipientType, recipientId, locale, fieldsOf(fields, Field.values(), false));
     }
 
-    public static DeletedNotification of(@NotNull ClientType clientType, @NotNull ZonedDateTime now, @NotNull Locale locale, long userId, @Nullable Long alertId, @Nullable Alert.Type type, @NotNull String tickerOrPair, @Nullable String serverName, long nbDeleted, boolean expired) {
+    public static DeletedNotification of(@NotNull ClientType clientType, long now, @NotNull Locale locale, long userId, @Nullable Long alertId, @Nullable Alert.Type type, @NotNull String tickerOrPair, @Nullable String serverName, long nbDeleted, boolean expired) {
         Map<FieldParser, Object> fields = new HashMap<>();
         if(null != alertId) {
             fields.put(ALERT_ID, alertId);
@@ -77,7 +76,7 @@ public final class DeletedNotification extends Notification {
 
     @Override
     @NotNull
-    protected DeletedNotification build(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
+    protected DeletedNotification build(long id, long creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
         return new DeletedNotification(id, creationDate, status, recipientType, recipientId, locale, fields);
     }
 

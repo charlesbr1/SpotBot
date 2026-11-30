@@ -7,38 +7,36 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.sbot.entities.settings.ServerSettings;
-import org.sbot.entities.settings.UserSettings;
 import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.alerts.RangeAlert;
 import org.sbot.entities.alerts.RemainderAlert;
 import org.sbot.entities.alerts.TrendAlert;
+import org.sbot.entities.settings.ServerSettings;
+import org.sbot.entities.settings.UserSettings;
+import org.sbot.exchanges.Exchange;
 import org.sbot.services.dao.AlertsDao.SelectionFilter;
 import org.sbot.services.dao.memory.AlertsMemory;
 import org.sbot.services.dao.sql.AlertsSQLite;
 import org.sbot.utils.DatesTest;
+import org.sbot.utils.MutableDecimal;
 
-import java.math.BigDecimal;
-import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.stream.LongStream;
 
-import static java.math.BigDecimal.*;
-import static java.time.temporal.ChronoUnit.MILLIS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
-import static org.sbot.entities.settings.ServerSettings.*;
-import static org.sbot.entities.settings.UserSettings.DEFAULT_TIMEZONE;
-import static org.sbot.entities.alerts.Alert.DEFAULT_SNOOZE_HOURS;
-import static org.sbot.entities.alerts.Alert.MARGIN_DISABLED;
+import static org.sbot.entities.alerts.Alert.*;
 import static org.sbot.entities.alerts.Alert.Type.*;
 import static org.sbot.entities.alerts.AlertTest.*;
 import static org.sbot.entities.alerts.RangeAlertTest.createTestRangeAlert;
-import static org.sbot.exchanges.Exchanges.SUPPORTED_EXCHANGES;
-import static org.sbot.exchanges.Exchanges.VIRTUAL_EXCHANGES;
+import static org.sbot.entities.settings.ServerSettings.*;
+import static org.sbot.entities.settings.UserSettings.DEFAULT_TIMEZONE;
 import static org.sbot.services.dao.AlertsDao.UpdateField.*;
+import static org.sbot.utils.Dates.*;
+import static org.sbot.utils.MutableDecimal.ImmutableDecimal.ZERO;
+import static org.sbot.utils.MutableDecimalTest.*;
 
 public abstract class AlertsDaoTest {
 
@@ -163,243 +161,243 @@ public abstract class AlertsDaoTest {
         setUserSettings(userSettings, TEST_USER_ID);
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(MILLIS); // clear the nanoseconds as sqlite save milliseconds
+        long now = DatesTest.nowUtc();
         int checkPeriodMin = 15;
-        assertDoesNotThrow(() -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/ERT1", now, checkPeriodMin, mock()));
+        assertDoesNotThrow(() -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/ERT1", now, checkPeriodMin, mock()));
         assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(null, "ALL/ERT1", now, checkPeriodMin, mock()));
-        assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), null, now, checkPeriodMin, mock()));
-        assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/ERT1", null, checkPeriodMin, mock()));
-        assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/ERT1", now, checkPeriodMin, null));
-        assertThrows(IllegalArgumentException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/ERT1", now, -1, mock()));
+        assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, null, now, checkPeriodMin, mock()));
+        assertThrows(IllegalArgumentException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/ERT1", NO_DATE, checkPeriodMin, mock()));
+        assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/ERT1", now, checkPeriodMin, null));
+        assertThrows(IllegalArgumentException.class, () -> alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/ERT1", now, -1, mock()));
 
         // listeningDate before now, type trend -> ok
-        Alert trendAlert1 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", trend);
+        Alert trendAlert1 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR1", trend);
         long trendAlertId1 = alerts.addAlert(trendAlert1);
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", now, checkPeriodMin,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR1", now, checkPeriodMin,
                 stream -> assertTrue(stream.allMatch(a -> trendAlertId1 == a.id))));
         assertFalse(trendAlert1.message.isEmpty());
         if(alerts instanceof AlertsSQLite) {
-            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", now, checkPeriodMin,
+            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR1", now, checkPeriodMin,
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
 
         // listeningDate null, type trend -> ko
-        Alert trendAlert2 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR2", trend)
-                .withListeningDateRepeat(null, (short) 1);
+        Alert trendAlert2 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR2", trend)
+                .withListeningDateRepeat(NO_DATE, (short) 1);
         alerts.addAlert(trendAlert2);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR2", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR2", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
         // listeningDate before now + 1 second, type trend -> ok
-        Alert trendAlert3 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR3", trend)
-                .withListeningDateRepeat(now.plus(1000L, MILLIS), (short) 1);
+        Alert trendAlert3 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR3", trend)
+                .withListeningDateRepeat(now + 1000L, (short) 1);
         long trendAlertId3 = alerts.addAlert(trendAlert3);
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR3", now, 0,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR3", now, 0,
                 stream -> assertTrue(stream.allMatch(a -> trendAlertId3 == a.id))));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR3", now, checkPeriodMin,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR3", now, checkPeriodMin,
                 stream -> assertTrue(stream.allMatch(a -> trendAlertId3 == a.id))));
 
         // listeningDate after now + 1 second, type trend -> ko
-        Alert trendAlert4 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR4", trend)
-                .withListeningDateRepeat(now.plus(1001L, MILLIS), (short) 1);
+        Alert trendAlert4 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR4", trend)
+                .withListeningDateRepeat(now + 1001L, (short) 1);
         alerts.addAlert(trendAlert4);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR4", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR4", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR4", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR4", now, 0,
                 stream -> assertEquals(0, stream.count())));
 
-        Alert trendAlert5 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR5", trend)
-                .withListeningDateRepeat(now.plusMinutes(15L), (short) 1);
+        Alert trendAlert5 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR5", trend)
+                .withListeningDateRepeat(plusMinutes(now, 15L), (short) 1);
         alerts.addAlert(trendAlert5);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR5", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR5", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR5", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR5", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
 
         // listeningDate before now, type range, to date null -> ok
-        Alert rangeAlert1 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA1", range)
-                .withToDate(null);
+        Alert rangeAlert1 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA1", range)
+                .withToDate(NO_DATE);
         long rangeAlertId1 = alerts.addAlert(rangeAlert1);
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA1", now, 0,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA1", now, 0,
                 stream -> assertTrue(stream.allMatch(a -> rangeAlertId1 == a.id))));
         assertFalse(rangeAlert1.message.isEmpty());
         if(alerts instanceof AlertsSQLite) {
-            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA1", now, checkPeriodMin,
+            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA1", now, checkPeriodMin,
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
 
         // listeningDate null, type range, to date null -> ko
-        Alert rangeAlert2 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA2", range)
-                .withListeningDateRepeat(null, (short) 1)
-                .withToDate(null);
+        Alert rangeAlert2 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA2", range)
+                .withListeningDateRepeat(NO_DATE, (short) 1)
+                .withToDate(NO_DATE);
         alerts.addAlert(rangeAlert2);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA2", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA2", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA2", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA2", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
         // listeningDate before now + 1 second, type range, to date null -> ok
-        Alert rangeAlert3 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA3", range)
-                .withListeningDateRepeat(now.plus(1000L, MILLIS), (short) 1)
-                .withToDate(null);
+        Alert rangeAlert3 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA3", range)
+                .withListeningDateRepeat(now + 1000L, (short) 1)
+                .withToDate(NO_DATE);
         long rangeAlertId3 = alerts.addAlert(rangeAlert3);
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA3", now, 0,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA3", now, 0,
                 stream -> assertTrue(stream.allMatch(a -> rangeAlertId3 == a.id))));
         assertFalse(rangeAlert3.message.isEmpty());
         if(alerts instanceof AlertsSQLite) {
-            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA3", now, checkPeriodMin,
+            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA3", now, checkPeriodMin,
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
 
         // listeningDate after now + 1 second, type range, to date null -> ko
-        Alert rangeAlert4 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA4", range)
-                .withListeningDateRepeat(now.plus(1001L, MILLIS), (short) 1)
-                .withToDate(null);
+        Alert rangeAlert4 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA4", range)
+                .withListeningDateRepeat(now + 1001L, (short) 1)
+                .withToDate(NO_DATE);
         alerts.addAlert(rangeAlert4);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA4", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA4", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA4", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA4", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
 
         // listeningDate before now, type range, to date after now -> ok
-        Alert rangeAlert5 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA5", range)
-                .withToDate(now.plusSeconds(1L));
+        Alert rangeAlert5 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA5", range)
+                .withToDate(plusSeconds(now, 1L));
         long rangeAlertId5 = alerts.addAlert(rangeAlert5);
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA5", now, 0,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA5", now, 0,
                 stream -> assertTrue(stream.allMatch(a -> rangeAlertId5 == a.id))));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA5", now, checkPeriodMin,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA5", now, checkPeriodMin,
                 stream -> assertTrue(stream.allMatch(a -> rangeAlertId5 == a.id))));
 
         // listeningDate before now, type range, to date = now -> ko
-        Alert rangeAlert6 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA6", range)
+        Alert rangeAlert6 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA6", range)
                 .withToDate(now);
         alerts.addAlert(rangeAlert6);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA6", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA6", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA6", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA6", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
         // listeningDate before now, type range, to date before now -> ko
-        Alert rangeAlert7 = createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA7", range)
-                .withToDate(now.minusSeconds(1L));
+        Alert rangeAlert7 = createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA7", range)
+                .withToDate(plusSeconds(now, -1L));
         alerts.addAlert(rangeAlert7);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA7", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA7", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/RA7", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/RA7", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
 
         // listeningDate before now, type remainder, from date before now + delta -> ok
-        Alert remainderAlert1 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE1", remainder)
-                .withFromDate(now.minusSeconds(1L));
+        Alert remainderAlert1 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE1", remainder)
+                .withFromDate(plusSeconds(now, -1L));
         long remainderAlertId1 = alerts.addAlert(remainderAlert1);
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE1", now, 0,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE1", now, 0,
                 stream -> assertTrue(stream.allMatch(a -> remainderAlertId1 == a.id))));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE1", now, checkPeriodMin,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE1", now, checkPeriodMin,
                 stream -> assertTrue(stream.allMatch(a -> remainderAlertId1 == a.id))));
         assertFalse(remainderAlert1.message.isEmpty());
         if(alerts instanceof AlertsSQLite) {
-            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE1", now, checkPeriodMin,
+            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE1", now, checkPeriodMin,
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
 
         // listeningDate null, type remainder, from date before now + delta -> ko
-        Alert remainderAlert2 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE2", remainder)
-                .withListeningDateRepeat(null, (short) 1)
+        Alert remainderAlert2 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE2", remainder)
+                .withListeningDateRepeat(NO_DATE, (short) 1)
                 .withFromDate(now);
         alerts.addAlert(remainderAlert2);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE2", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE2", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE2", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE2", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
         // listeningDate before now + 1 second, type remainder, from date before now + delta -> ok
-        Alert remainderAlert3 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE3", remainder)
-                .withListeningDateRepeat(now.plus(1000L, MILLIS), (short) 1)
-                .withFromDate(now.minusSeconds(1L));
+        Alert remainderAlert3 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE3", remainder)
+                .withListeningDateRepeat(now + 1000L, (short) 1)
+                .withFromDate(plusSeconds(now, -1L));
         long remainderAlertId3 = alerts.addAlert(remainderAlert3);
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE3", now, 0,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE3", now, 0,
                 stream -> assertTrue(stream.allMatch(a -> remainderAlertId3 == a.id))));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE3", now, checkPeriodMin,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE3", now, checkPeriodMin,
                 stream -> assertTrue(stream.allMatch(a -> remainderAlertId3 == a.id))));
         assertFalse(remainderAlert3.message.isEmpty());
         if(alerts instanceof AlertsSQLite) {
-            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE3", now, checkPeriodMin,
+            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE3", now, checkPeriodMin,
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
 
         // listeningDate after now + 1 second, type remainder, from date before now + delta -> ko
-        Alert remainderAlert4 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE4", remainder)
-                .withListeningDateRepeat(now.plus(1001L, MILLIS), (short) 1)
-                .withFromDate(now.minusSeconds(1L));
+        Alert remainderAlert4 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE4", remainder)
+                .withListeningDateRepeat(now + 1001L, (short) 1)
+                .withFromDate(plusSeconds(now, -1L));
         alerts.addAlert(remainderAlert4);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE4", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE4", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE4", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE4", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
 
         // listeningDate before now, type remainder, from date = now + delta -> ko
-        Alert remainderAlert5 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE5", remainder)
-                .withFromDate(now.minus(1L, MILLIS).plusMinutes(((checkPeriodMin / 2) + 1)));
+        Alert remainderAlert5 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE5", remainder)
+                .withFromDate(plusMinutes(now - 1L, ((checkPeriodMin / 2) + 1)));
         long remainderAlertId5 = alerts.addAlert(remainderAlert5);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE5", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE5", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE5", now, 1,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE5", now, 1,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE5", now, 14,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE5", now, 14,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE5", now, checkPeriodMin,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE5", now, checkPeriodMin,
                 stream -> assertTrue(stream.allMatch(a -> remainderAlertId5 == a.id))));
         assertFalse(remainderAlert5.message.isEmpty());
         if(alerts instanceof AlertsSQLite) {
-            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE5", now, 3 + checkPeriodMin,
+            assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE5", now, 3 + checkPeriodMin,
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
 
-        Alert remainderAlert6 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE6", remainder)
-                .withFromDate(now.plusMinutes(((checkPeriodMin / 2) + 1)));
+        Alert remainderAlert6 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE6", remainder)
+                .withFromDate(plusMinutes(now, ((checkPeriodMin / 2) + 1)));
         long remainderAlertId6 = alerts.addAlert(remainderAlert6);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE6", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE6", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE6", now, checkPeriodMin,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE6", now, checkPeriodMin,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE6", now, checkPeriodMin + 2,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE6", now, checkPeriodMin + 2,
                 stream -> assertTrue(stream.allMatch(a -> remainderAlertId6 == a.id))));
 
         // listeningDate before now, type remainder, from date > now + delta -> ko
-        Alert remainderAlert7 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE7", remainder)
-                .withFromDate(now.plusMinutes(((checkPeriodMin / 2) + 3)));
+        Alert remainderAlert7 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE7", remainder)
+                .withFromDate(plusMinutes(now, ((checkPeriodMin / 2) + 3)));
         long remainderAlertId7 = alerts.addAlert(remainderAlert7);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE7", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE7", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE7", now, checkPeriodMin + 1,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE7", now, checkPeriodMin + 1,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE7", now.plusSeconds(1L), checkPeriodMin + 5,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE7", plusSeconds(now, 1L), checkPeriodMin + 5,
                 stream -> assertTrue(stream.allMatch(a -> remainderAlertId7 == a.id))));
 
-        Alert remainderAlert8 = createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE8", remainder)
-                .withFromDate(now.plusMinutes(50L));
+        Alert remainderAlert8 = createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE8", remainder)
+                .withFromDate(plusMinutes(now, 50L));
         alerts.addAlert(remainderAlert8);
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE8", now, 0,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE8", now, 0,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(VIRTUAL_EXCHANGES.get(0), "ALL/RE8", now, 30,
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.VIRTUAL.shortName, "ALL/RE8", now, 30,
                 stream -> assertEquals(0, stream.count())));
 
 
         // try deleting alerts while fetching the alert stream
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", trend));
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", trend));
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", trend));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR1", trend));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR1", trend));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR1", trend));
 
-        assertEquals(4, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", now, checkPeriodMin,
+        assertEquals(4, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR1", now, checkPeriodMin,
                 stream -> assertEquals(4, stream.count())));
-        assertEquals(4, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", now, checkPeriodMin,
+        assertEquals(4, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR1", now, checkPeriodMin,
                 stream -> alerts.delete(deleter -> {
                     stream.map(Alert::getId).filter(id -> trendAlertId1 != id).forEach(deleter::batchId);
                 })));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", now, checkPeriodMin,
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(Exchange.BINANCE.shortName, "ALL/TR1", now, checkPeriodMin,
                 stream -> assertTrue(stream.allMatch(a -> trendAlertId1 == a.id))));
     }
 
@@ -409,64 +407,64 @@ public abstract class AlertsDaoTest {
         setUserSettings(userSettings, TEST_USER_ID);
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
-        assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(null, mock()));
+        assertThrows(IllegalArgumentException.class, () -> alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(NO_DATE, mock()));
         assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(DatesTest.nowUtc(), null));
 
-        ZonedDateTime creationDate = TEST_FROM_DATE.minusMinutes(1L);
-        ZonedDateTime lastTrigger = creationDate.plusDays(1L);
-        Alert alert1 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.minusMinutes(40L), MARGIN_DISABLED, (short) -1);
+        long creationDate = minusMinutes(TEST_FROM_DATE, 1L);
+        long lastTrigger = plusHours(creationDate, 24L);
+        Alert alert1 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, minusMinutes(lastTrigger, 40L), ZERO, (short) -1);
         long alertId1 = alerts.addAlert(alert1);
-        Alert alert2 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.minusHours(3L), MARGIN_DISABLED, (short) -1);
+        Alert alert2 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, plusHours(lastTrigger, -3L), ZERO, (short) -1);
         long alertId2 = alerts.addAlert(alert2);
-        Alert alert3 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger, MARGIN_DISABLED, (short) -1);
+        Alert alert3 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, lastTrigger, ZERO, (short) -1);
         long alertId3 = alerts.addAlert(alert3);
-        Alert alert4 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.plusSeconds(1L), MARGIN_DISABLED, (short) -1);
+        Alert alert4 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, plusSeconds(lastTrigger, 1L), ZERO, (short) -1);
         long alertId4 = alerts.addAlert(alert4);
-        Alert alert5 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.plusMinutes(31L), MARGIN_DISABLED, (short) -1);
+        Alert alert5 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, plusMinutes(lastTrigger, 31L), ZERO, (short) -1);
         long alertId5 = alerts.addAlert(alert5);
 
-        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.minusMinutes(40L), MARGIN_DISABLED, (short) 0));
-        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.minusHours(3L), MARGIN_DISABLED, (short) 1));
-        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger, MARGIN_DISABLED, (short) 3));
-        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.plusSeconds(1L), MARGIN_DISABLED, (short) 2));
-        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger.plusMinutes(31L), MARGIN_DISABLED, (short) 1));
+        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, minusMinutes(lastTrigger, 40L), ZERO, (short) 0));
+        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, plusHours(lastTrigger, -3L), ZERO, (short) 1));
+        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, lastTrigger, ZERO, (short) 3));
+        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, plusSeconds(lastTrigger, 1L), ZERO, (short) 2));
+        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, plusMinutes(lastTrigger, 31L), ZERO, (short) 1));
 
-        Alert alert6 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, null, MARGIN_DISABLED, (short) -1);
+        Alert alert6 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, NO_DATE, ZERO, (short) -1);
         long alertId6 = alerts.addAlert(alert6);
-        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(null, null, MARGIN_DISABLED, (short) 1));
-        Alert alert7 = createTestAlertWithCreationDate(lastTrigger.plusDays(1L)).withListeningDateLastTriggerMarginRepeat(null, null, MARGIN_DISABLED, (short) -1);
+        alerts.addAlert(createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, NO_DATE, ZERO, (short) 1));
+        Alert alert7 = createTestAlertWithCreationDate(plusHours(lastTrigger, 24L)).withListeningDateLastTriggerMarginRepeat(NO_DATE, NO_DATE, ZERO, (short) -1);
         long alertId7 = alerts.addAlert(alert7);
-        alerts.addAlert(createTestAlertWithCreationDate(lastTrigger.plusDays(1L)).withListeningDateLastTriggerMarginRepeat(null, null, MARGIN_DISABLED, (short) 1));
+        alerts.addAlert(createTestAlertWithCreationDate(plusHours(lastTrigger, 24L)).withListeningDateLastTriggerMarginRepeat(NO_DATE, NO_DATE, ZERO, (short) 1));
 
         assertEquals(14, alerts.countAlerts(SelectionFilter.ofUser(TEST_CLIENT_TYPE, TEST_USER_ID, null)));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.minusDays(2L),
+        assertEquals(0, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusHours(lastTrigger, -2L * 24),
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.minusDays(1L),
+        assertEquals(0, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusHours(lastTrigger, -24L),
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.minusDays(1L).plusSeconds(1L),
+        assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusSeconds(plusHours(lastTrigger, -24L), 1L),
                 stream -> assertTrue(stream.allMatch(a -> alertId6 == a.id))));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.minusDays(1L).plusMinutes(1L),
+        assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusMinutes(plusHours(lastTrigger, -24L), 1L),
                 stream -> assertTrue(stream.allMatch(a -> alertId6 == a.id))));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.minusDays(1L).plusHours(3L),
+        assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusHours(plusHours(lastTrigger, -24L), 3L),
                 stream -> assertTrue(stream.allMatch(a -> alertId6 == a.id))));
         if(alerts instanceof AlertsSQLite) { // sql dao do not retrieve message
-            assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.minusDays(1L).plusHours(3L),
+            assertEquals(1, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusHours(plusHours(lastTrigger, -24L), 3L),
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
 
-        assertEquals(3, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.minusSeconds(1L),
+        assertEquals(3, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusSeconds(lastTrigger, -1L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId6).contains(a.id)))));
         assertEquals(3, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger,
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId6).contains(a.id)))));
-        assertEquals(4, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.plusSeconds(1L),
+        assertEquals(4, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusSeconds(lastTrigger, 1L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3, alertId6).contains(a.id)))));
-        assertEquals(5, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.plusSeconds(2L),
+        assertEquals(5, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusSeconds(lastTrigger, 2L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3, alertId4, alertId6).contains(a.id)))));
-        assertEquals(6, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.plusMinutes(32L),
+        assertEquals(6, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusMinutes(lastTrigger, 32L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3, alertId4, alertId5, alertId6).contains(a.id)))));
-        assertEquals(6, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.plusDays(1L),
+        assertEquals(6, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusHours(lastTrigger, 24L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3, alertId4, alertId5, alertId6).contains(a.id)))));
-        assertEquals(7, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(lastTrigger.plusDays(1L).plusMinutes(1L),
+        assertEquals(7, alerts.fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(plusMinutes(plusHours(lastTrigger, 24L), 1L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3, alertId4, alertId5, alertId6, alertId7).contains(a.id)))));
     }
 
@@ -477,68 +475,68 @@ public abstract class AlertsDaoTest {
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
         assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(null, DatesTest.nowUtc(), mock()));
-        assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, null, mock()));
+        assertThrows(IllegalArgumentException.class, () -> alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, NO_DATE, mock()));
         assertThrows(NullPointerException.class, () -> alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, DatesTest.nowUtc(), null));
 
-        ZonedDateTime date = DatesTest.nowUtc().truncatedTo(MILLIS); // clear the nanoseconds as sqlite save milliseconds
-        Alert alert1 = createTestAlertWithType(range).withToDate(date.plusMinutes(40L));
+        long date = DatesTest.nowUtc();
+        Alert alert1 = createTestAlertWithType(range).withToDate(plusMinutes(date, 40L));
         long alertId1 = alerts.addAlert(alert1);
-        Alert alert2 = createTestAlertWithType(range).withToDate(date.plusHours(3L));
+        Alert alert2 = createTestAlertWithType(range).withToDate(plusHours(date, 3L));
         long alertId2 = alerts.addAlert(alert2);
-        Alert alert3 = createTestAlertWithType(range).withToDate(date.plusHours(10L));
+        Alert alert3 = createTestAlertWithType(range).withToDate(plusHours(date, 10L));
         long alertId3 = alerts.addAlert(alert3);
-        Alert alert4 = createTestAlertWithType(range).withToDate(date.plusDays(1L).plusHours(2L));
+        Alert alert4 = createTestAlertWithType(range).withToDate(plusHours(date, 2 + 24L));
         long alertId4 = alerts.addAlert(alert4);
-        alerts.addAlert(createTestAlertWithType(range).withToDate(null));
-        alerts.addAlert(createTestAlertWithType(remainder).withToDate(date.plusMinutes(40L)));
-        alerts.addAlert(createTestAlertWithType(trend).withToDate(date.plusMinutes(10L)));
-        alerts.addAlert(createTestAlertWithType(remainder).withToDate(date.plusMinutes(50L)));
-        alerts.addAlert(createTestAlertWithType(trend).withToDate(date.plusHours(3L)));
-        alerts.addAlert(createTestAlertWithType(remainder).withToDate(date.plusHours(2L)));
-        alerts.addAlert(createTestAlertWithType(trend).withToDate(date.plusHours(4L)));
-        alerts.addAlert(createTestAlertWithType(trend).withToDate(date.plusHours(10L)));
-        alerts.addAlert(createTestAlertWithType(remainder).withToDate(date.plusHours(12L)));
-        alerts.addAlert(createTestAlertWithType(remainder).withToDate(date.plusDays(1L).plusHours(2L)));
-        alerts.addAlert(createTestAlertWithType(trend).withToDate(date.plusDays(1L).plusHours(2L).plusMinutes(13L)));
+        alerts.addAlert(createTestAlertWithType(range).withToDate(NO_DATE));
+        alerts.addAlert(createTestAlertWithType(remainder).withToDate(plusMinutes(date, 40L)));
+        alerts.addAlert(createTestAlertWithType(trend).withToDate(plusMinutes(date, 10L)));
+        alerts.addAlert(createTestAlertWithType(remainder).withToDate(plusMinutes(date, 50L)));
+        alerts.addAlert(createTestAlertWithType(trend).withToDate(plusHours(date, 3L)));
+        alerts.addAlert(createTestAlertWithType(remainder).withToDate(plusHours(date, 2L)));
+        alerts.addAlert(createTestAlertWithType(trend).withToDate(plusHours(date, 4L)));
+        alerts.addAlert(createTestAlertWithType(trend).withToDate(plusHours(date, 10L)));
+        alerts.addAlert(createTestAlertWithType(remainder).withToDate(plusHours(date, 12L)));
+        alerts.addAlert(createTestAlertWithType(remainder).withToDate(plusHours(date, 2 + 24L)));
+        alerts.addAlert(createTestAlertWithType(trend).withToDate(plusMinutes(plusHours(date, 2 + 24L), 13L)));
 
         assertEquals(15, alerts.countAlerts(SelectionFilter.ofUser(TEST_CLIENT_TYPE, TEST_USER_ID, null)));
         assertEquals(0, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(0, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusMinutes(40L),
+        assertEquals(0, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(date, 40L),
                 stream -> assertEquals(0, stream.count())));
 
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusMinutes(41L),
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(date, 41L),
                 stream -> assertTrue(stream.allMatch(a -> alertId1 == a.id))));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusHours(3L),
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusHours(date, 3L),
                 stream -> assertTrue(stream.allMatch(a -> alertId1 == a.id))));
-        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusHours(3L).plusMinutes(1L),
+        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(plusHours(date, 3L), 1L),
                 stream -> assertEquals(1, stream.filter(a -> a.id == alertId2).count())));
-        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusHours(3L).plusMinutes(1L),
+        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(plusHours(date, 3L), 1L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2).contains(a.id)))));
-        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusHours(10L),
+        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusHours(date, 10L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2).contains(a.id)))));
-        assertEquals(3, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusHours(10L).plusMinutes(1L),
+        assertEquals(3, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(plusHours(date, 10L), 1L),
                 stream -> assertEquals(1, stream.filter(a -> a.id == alertId3).count())));
-        assertEquals(3, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusHours(10L).plusMinutes(1L),
+        assertEquals(3, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(plusHours(date, 10L), 1L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3).contains(a.id)))));
-        assertEquals(3, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusDays(1L).plusHours(2L),
+        assertEquals(3, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusHours(date, 2 + 24L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3).contains(a.id)))));
-        assertEquals(4, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusDays(1L).plusHours(2L).plusMinutes(1L),
+        assertEquals(4, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(plusHours(date, 2 + 24L), 1L),
                 stream -> assertEquals(1, stream.filter(a -> a.id == alertId4).count())));
-        assertEquals(4, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, date.plusDays(1L).plusHours(2L).plusMinutes(1L),
+        assertEquals(4, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(range, plusMinutes(plusHours(date, 2 + 24L), 1L),
                 stream -> assertTrue(stream.allMatch(a -> Set.of(alertId1, alertId2, alertId3, alertId4).contains(a.id)))));
 
         assertEquals(0, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, date,
                 stream -> assertEquals(0, stream.count())));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, date.plusMinutes(11L),
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, plusMinutes(date, 11L),
                 stream -> assertEquals(1, stream.count())));
-        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, date.plusHours(3L),
+        assertEquals(1, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, plusHours(date, 3L),
                 stream -> assertEquals(1, stream.count())));
-        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, date.plusHours(3L).plusMinutes(1L),
+        assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, plusMinutes(plusHours(date, 3L), 1L),
                 stream -> assertEquals(2, stream.count())));
 
         if(alerts instanceof AlertsSQLite) { // sql dao do not retrieve message
-            assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, date.plusHours(3L).plusMinutes(1L),
+            assertEquals(2, alerts.fetchAlertsWithoutMessageByTypeHavingToDateBefore(trend, plusMinutes(plusHours(date, 3L), 1L),
                     stream -> assertTrue(stream.allMatch(a -> a.message.isEmpty()))));
         }
     }
@@ -549,220 +547,220 @@ public abstract class AlertsDaoTest {
         setUserSettings(userSettings, TEST_USER_ID);
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(MILLIS); // clear the nanoseconds as sqlite save milliseconds
+        long now = DatesTest.nowUtc();
         int checkPeriodMin = 15;
         assertDoesNotThrow(() -> alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin));
-        assertThrows(NullPointerException.class, () -> alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(null, checkPeriodMin));
+        assertThrows(IllegalArgumentException.class, () -> alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(NO_DATE, checkPeriodMin));
         assertThrows(IllegalArgumentException.class, () -> alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, -1));
 
         // listeningDate before now, type trend -> ok
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR1", trend));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR1", trend));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
         // listeningDate null, type trend -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR2", trend)
-                .withListeningDateRepeat(null, (short) 1));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR2", trend)
+                .withListeningDateRepeat(NO_DATE, (short) 1));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
 
         // listeningDate before now + 1 second, type trend -> ok
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR3", trend)
-                .withListeningDateRepeat(now.plus(1000L, MILLIS), (short) 1));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR3", trend)
+                .withListeningDateRepeat(now + 1000L, (short) 1));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
         // listeningDate after now + 1 second, type trend -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR4", trend)
-                .withListeningDateRepeat(now.plus(1001L, MILLIS), (short) 1));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR4", trend)
+                .withListeningDateRepeat(now + 1001L, (short) 1));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/TR5", trend)
-                .withListeningDateRepeat(now.plusMinutes(15L), (short) 1));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/TR5", trend)
+                .withListeningDateRepeat(plusMinutes(now, 15L), (short) 1));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
 
         // listeningDate before now, type range, to date null -> ok
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA1", range)
-                .withToDate(null));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA1", range)
+                .withToDate(NO_DATE));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
         // listeningDate null, type range, to date null -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA2", range)
-                .withListeningDateRepeat(null, (short) 1)
-                .withToDate(null));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA2", range)
+                .withListeningDateRepeat(NO_DATE, (short) 1)
+                .withToDate(NO_DATE));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
         // listeningDate before now + 1 second, type range, to date null -> ok
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA3", range)
-                .withListeningDateRepeat(now.plus(1000L, MILLIS), (short) 1)
-                .withToDate(null));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA3", range)
+                .withListeningDateRepeat(now + 1000L, (short) 1)
+                .withToDate(NO_DATE));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
         // listeningDate after now + 1 second, type range, to date null -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA4", range)
-                .withListeningDateRepeat(now.plus(1001L, MILLIS), (short) 1)
-                .withToDate(null));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA4", range)
+                .withListeningDateRepeat(now + 1001L, (short) 1)
+                .withToDate(NO_DATE));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
 
         // listeningDate before now, type range, to date after now -> ok
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA5", range)
-                .withToDate(now.plusSeconds(1L)));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA5", range)
+                .withToDate(plusSeconds(now, 1L)));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3", "ALL/RA5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3", "ALL/RA5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
         // listeningDate before now, type range, to date = now -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA6", range)
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA6", range)
                 .withToDate(now));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3", "ALL/RA5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3", "ALL/RA5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
         // listeningDate before now, type range, to date before now -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(SUPPORTED_EXCHANGES.get(0), "ALL/RA7", range)
-                .withToDate(now.minusSeconds(1L)));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.BINANCE.shortName, "ALL/RA7", range)
+                .withToDate(plusSeconds(now, -1L)));
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3", "ALL/RA5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(SUPPORTED_EXCHANGES.get(0)));
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.BINANCE.shortName).size());
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName).size());
+        assertEquals(Set.of("ALL/TR1", "ALL/TR3", "ALL/RA1", "ALL/RA3", "ALL/RA5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.BINANCE.shortName));
 
 
         // listeningDate before now, type remainder, from date before now + delta -> ok
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE1", remainder)
-                .withFromDate(now.minusSeconds(1L)));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE1", remainder)
+                .withFromDate(plusSeconds(now, -1L)));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName));
 
         // listeningDate null, type remainder, from date before now + delta -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE2", remainder)
-                .withListeningDateRepeat(null, (short) 1)
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE2", remainder)
+                .withListeningDateRepeat(NO_DATE, (short) 1)
                 .withFromDate(now));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(1, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName));
 
         // listeningDate before now + 1 second, type remainder, from date before now + delta -> ok
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE3", remainder)
-                .withListeningDateRepeat(now.plus(1000L, MILLIS), (short) 1)
-                .withFromDate(now.minusSeconds(1L)));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE3", remainder)
+                .withListeningDateRepeat(now + 1000L, (short) 1)
+                .withFromDate(plusSeconds(now, -1L)));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName));
 
         // listeningDate after now + 1 second, type remainder, from date before now + delta -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE4", remainder)
-                .withListeningDateRepeat(now.plus(1001L, MILLIS), (short) 1)
-                .withFromDate(now.minusSeconds(1L)));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE4", remainder)
+                .withListeningDateRepeat(now + 1001L, (short) 1)
+                .withFromDate(plusSeconds(now, -1L)));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName));
 
         // listeningDate before now, type remainder, from date = now + delta -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE5", remainder)
-                .withFromDate(now.minus(1L, MILLIS).plusMinutes(((checkPeriodMin / 2) + 1))));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE5", remainder)
+                .withFromDate(plusMinutes(now - 1L, ((checkPeriodMin / 2) + 1))));
 
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1).get(Exchange.VIRTUAL.shortName));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 14).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 14).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 14).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 14).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 14).get(Exchange.VIRTUAL.shortName));
 
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 3 + checkPeriodMin).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 3 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 3 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 3 + checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 3 + checkPeriodMin).get(Exchange.VIRTUAL.shortName));
 
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE6", remainder)
-                .withFromDate(now.plusMinutes(((checkPeriodMin / 2) + 1))));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE6", remainder)
+                .withFromDate(plusMinutes(now, ((checkPeriodMin / 2) + 1))));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, checkPeriodMin).get(Exchange.VIRTUAL.shortName));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 2 + checkPeriodMin).size());
-        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 2 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5", "ALL/RE6"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 2 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(4, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 2 + checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5", "ALL/RE6"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 2 + checkPeriodMin).get(Exchange.VIRTUAL.shortName));
 
         // listeningDate before now, type remainder, from date > now + delta -> ko
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE7", remainder)
-                .withFromDate(now.plusMinutes(((checkPeriodMin / 2) + 3))));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE7", remainder)
+                .withFromDate(plusMinutes(now, ((checkPeriodMin / 2) + 3))));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1 + checkPeriodMin).size());
-        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now.plusSeconds(1L), 5 + checkPeriodMin).size());
-        assertEquals(6, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now.plusSeconds(1L), 5 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE4", "ALL/RE5", "ALL/RE6", "ALL/RE7"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now.plusSeconds(1L), 5 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 6 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5", "ALL/RE6", "ALL/RE7"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 6 + checkPeriodMin).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(3, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1 + checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 1 + checkPeriodMin).get(Exchange.VIRTUAL.shortName));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(plusSeconds(now, 1L), 5 + checkPeriodMin).size());
+        assertEquals(6, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(plusSeconds(now, 1L), 5 + checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE4", "ALL/RE5", "ALL/RE6", "ALL/RE7"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(plusSeconds(now, 1L), 5 + checkPeriodMin).get(Exchange.VIRTUAL.shortName));
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 6 + checkPeriodMin).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5", "ALL/RE6", "ALL/RE7"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 6 + checkPeriodMin).get(Exchange.VIRTUAL.shortName));
 
-        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(VIRTUAL_EXCHANGES.get(0), "ALL/RE8", remainder)
-                .withFromDate(now.plusMinutes(50L)));
+        alerts.addAlert(createTestAlertWithExchangeAndPairAndType(Exchange.VIRTUAL.shortName, "ALL/RE8", remainder)
+                .withFromDate(plusMinutes(now, 50L)));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).size());
-        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 0).get(Exchange.VIRTUAL.shortName));
         assertEquals(2, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 30).size());
-        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 30).get(VIRTUAL_EXCHANGES.get(0)).size());
-        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5", "ALL/RE6", "ALL/RE7"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 30).get(VIRTUAL_EXCHANGES.get(0)));
+        assertEquals(5, alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 30).get(Exchange.VIRTUAL.shortName).size());
+        assertEquals(Set.of("ALL/RE1", "ALL/RE3", "ALL/RE5", "ALL/RE6", "ALL/RE7"), alerts.getPairsByExchangesHavingPastListeningDateWithActiveRange(now, 30).get(Exchange.VIRTUAL.shortName));
     }
 
     @ParameterizedTest
@@ -1964,17 +1962,16 @@ public abstract class AlertsDaoTest {
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert.id).isPresent());
         assertDeepEquals(alert, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get());
 
-        ZonedDateTime date = DatesTest.nowUtc().truncatedTo(MILLIS) // clear the nanoseconds as sqlite save milliseconds
-                .plusHours(1L);
+        long date = plusHours(DatesTest.nowUtc(), 1L);
         alert = alert
                 .withServerId(321L)
                 .withListeningDateRepeat(date, (short) 22)
-                .withFromPrice(new BigDecimal("1212"))
-                .withToPrice(new BigDecimal("91212"))
+                .withFromPrice(MutableDecimal.of(1212L, (byte) 0))
+                .withToPrice(MutableDecimal.of(91212L, (byte) 0))
                 .withFromDate(date)
-                .withToDate(date.plusDays(2L))
+                .withToDate(plusHours(date, 2L * 24))
                 .withMessage("new test message updated")
-                .withMargin(new BigDecimal("34"))
+                .withMargin(MutableDecimal.of(34L, (byte) 0))
                 .withSnooze((short) 11);
 
         alerts.update(alert, EnumSet.allOf(AlertsDao.UpdateField.class));
@@ -2003,14 +2000,13 @@ public abstract class AlertsDaoTest {
         setUserSettings(userSettings, TEST_USER_ID);
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
-        ZonedDateTime date = DatesTest.nowUtc().truncatedTo(MILLIS) // clear the nanoseconds as sqlite save milliseconds
-                .minusMonths(1L);
-        Alert alert = createTestAlert().withToDate(date.plusYears(33L)).withListeningDateFromDate(date, date.plusMinutes(37L));
+        long date = plusWeeks(DatesTest.nowUtc(), -4L);
+        Alert alert = createTestAlert().withToDate(plusWeeks(date, 333L)).withListeningDateFromDate(date, plusMinutes(date, 37L));
         alert = setId(alert, alerts.addAlert(alert));
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert.id).isPresent());
         assertEquals(date, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().listeningDate);
-        alerts.update(alert.withListeningDateRepeat(date.plusDays(3L), alert.repeat), Set.of(LISTENING_DATE));
-        assertEquals(date.plusDays(3L), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().listeningDate);
+        alerts.update(alert.withListeningDateRepeat(plusHours(date, 3L * 24), alert.repeat), Set.of(LISTENING_DATE));
+        assertEquals(plusHours(date, 3L * 24), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().listeningDate);
     }
 
     @ParameterizedTest
@@ -2022,9 +2018,9 @@ public abstract class AlertsDaoTest {
         Alert alert = createTestRangeAlert().withFromPrice(ONE);
         alert = setId(alert, alerts.addAlert(alert));
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert.id).isPresent());
-        assertEquals(ONE, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().fromPrice);
+        assertEquals(ONE.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().fromPrice);
         alerts.update(alert.withFromPrice(TWO), Set.of(FROM_PRICE));
-        assertEquals(TWO, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().fromPrice);
+        assertEquals(TWO.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().fromPrice);
     }
 
     @ParameterizedTest
@@ -2033,12 +2029,12 @@ public abstract class AlertsDaoTest {
         setUserSettings(userSettings, TEST_USER_ID);
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
-        Alert alert = createTestRangeAlert().withToPrice(BigDecimal.valueOf(100L));
+        Alert alert = createTestRangeAlert().withToPrice(MutableDecimal.of(100L, (byte) 0));
         alert = setId(alert, alerts.addAlert(alert));
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert.id).isPresent());
-        assertEquals(BigDecimal.valueOf(100L), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().toPrice);
-        alerts.update(alert.withToPrice(BigDecimal.valueOf(30L)), Set.of(TO_PRICE));
-        assertEquals(BigDecimal.valueOf(30L), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().toPrice);
+        assertEquals(100L, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().toPrice);
+        alerts.update(alert.withToPrice(MutableDecimal.of(30L, (byte) 0)), Set.of(TO_PRICE));
+        assertEquals(30L, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().toPrice);
     }
 
     @ParameterizedTest
@@ -2047,13 +2043,13 @@ public abstract class AlertsDaoTest {
         setUserSettings(userSettings, TEST_USER_ID);
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
-        ZonedDateTime date = TEST_FROM_DATE.minusWeeks(2L).truncatedTo(MILLIS); // clear the nanoseconds as sqlite save milliseconds
+        long date = plusWeeks(TEST_FROM_DATE, -2L);
         Alert alert = createTestAlert().withFromDate(date);
         alert = setId(alert, alerts.addAlert(alert));
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert.id).isPresent());
         assertEquals(date, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().fromDate);
-        alerts.update(alert.withFromDate(date.plusHours(3L)), Set.of(FROM_DATE));
-        assertEquals(date.plusHours(3L), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().fromDate);
+        alerts.update(alert.withFromDate(plusHours(date, 3L)), Set.of(FROM_DATE));
+        assertEquals(plusHours(date, 3L), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().fromDate);
     }
 
     @ParameterizedTest
@@ -2062,13 +2058,13 @@ public abstract class AlertsDaoTest {
         setUserSettings(userSettings, TEST_USER_ID);
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
-        ZonedDateTime date = DatesTest.nowUtc().truncatedTo(MILLIS); // clear the nanoseconds as sqlite save milliseconds
+        long date = DatesTest.nowUtc();
         Alert alert = createTestAlert().withToDate(date);
         alert = setId(alert, alerts.addAlert(alert));
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert.id).isPresent());
         assertEquals(date, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().toDate);
-        alerts.update(alert.withToDate(date.plusHours(3L)), Set.of(TO_DATE));
-        assertEquals(date.plusHours(3L), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().toDate);
+        alerts.update(alert.withToDate(plusHours(date, 3L)), Set.of(TO_DATE));
+        assertEquals(plusHours(date, 3L), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().toDate);
     }
 
     @ParameterizedTest
@@ -2094,9 +2090,11 @@ public abstract class AlertsDaoTest {
         Alert alert = createTestAlert().withMargin(ONE);
         alert = setId(alert, alerts.addAlert(alert));
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert.id).isPresent());
-        assertEquals(ONE, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().margin);
+        assertEquals(ONE.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().margin);
+        assertEquals(ONE.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().marginScale);
         alerts.update(alert.withMargin(TWO), Set.of(MARGIN));
-        assertEquals(TWO, alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().margin);
+        assertEquals(TWO.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().margin);
+        assertEquals(TWO.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert.id).get().marginScale);
     }
 
     @ParameterizedTest
@@ -2281,61 +2279,66 @@ public abstract class AlertsDaoTest {
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
         assertThrows(NullPointerException.class, () -> alerts.matchedAlertBatchUpdates(DatesTest.nowUtc(), null));
-        assertThrows(NullPointerException.class, () -> alerts.matchedAlertBatchUpdates(null, mock()));
+        assertThrows(IllegalArgumentException.class, () -> alerts.matchedAlertBatchUpdates(NO_DATE, mock()));
 
-        ZonedDateTime now = DatesTest.nowUtc().minusMinutes(7L).truncatedTo(MILLIS); // clear the nanoseconds as sqlite save milliseconds
-        ZonedDateTime lastTrigger = now.minusDays(3L);
+        long now = minusMinutes(DatesTest.nowUtc(), 7L);
+        long lastTrigger = plusHours(now, -3L * 24);
         assertNotEquals(now, lastTrigger);
 
-        Alert alert1 = createTestAlert().withSnooze((short) 17).withListeningDateLastTriggerMarginRepeat(null, lastTrigger, ONE, (short) 0);
+        Alert alert1 = createTestAlert().withSnooze((short) 17).withListeningDateLastTriggerMarginRepeat(NO_DATE, lastTrigger, ONE, (short) 0);
         alert1 = setId(alert1, alerts.addAlert(alert1));
-        Alert alert2 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger, TEN, (short) 1);
+        Alert alert2 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, lastTrigger, TEN, (short) 1);
         alert2 = setId(alert2, alerts.addAlert(alert2));
-        Alert alert3 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger, TWO, (short) -1);
+        Alert alert3 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, lastTrigger, TWO, (short) -1);
         alert3 = setId(alert3, alerts.addAlert(alert3));
-        Alert alert4 = createTestAlert().withListeningDateLastTriggerMarginRepeat(null, lastTrigger, TEN, (short) 21);
+        Alert alert4 = createTestAlert().withListeningDateLastTriggerMarginRepeat(NO_DATE, lastTrigger, TEN, (short) 21);
         alert4 = setId(alert4, alerts.addAlert(alert4));
 
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).isPresent());
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().listeningDate);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().listeningDate);
         assertEquals(lastTrigger, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
-        assertEquals(ONE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
+        assertEquals(ONE.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
+        assertEquals(ONE.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().marginScale);
         assertEquals(0, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().repeat);
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).isPresent());
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().listeningDate);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().listeningDate);
         assertEquals(lastTrigger, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().lastTrigger);
-        assertEquals(TEN, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
+        assertEquals(TEN.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
+        assertEquals(TEN.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().marginScale);
         assertEquals(1, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().repeat);
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).isPresent());
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().listeningDate);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().listeningDate);
         assertEquals(lastTrigger, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().lastTrigger);
-        assertEquals(TWO, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);
+        assertEquals(TWO.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);
+        assertEquals(TWO.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().marginScale);
         assertEquals(-1, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().repeat);
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).isPresent());
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().listeningDate);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().listeningDate);
         assertEquals(lastTrigger, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().lastTrigger);
-        assertEquals(TEN, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().margin);
+        assertEquals(TEN.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().margin);
+        assertEquals(TEN.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().marginScale);
         assertEquals(21, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().repeat);
 
         var alertIds = List.of(alert2.id, alert3.id, alert4.id);
         alerts.matchedAlertBatchUpdates(now, updater -> alertIds.forEach(updater::batchId));
 
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().listeningDate);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().listeningDate);
         assertEquals(lastTrigger, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
-        assertEquals(ONE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
+        assertEquals(ONE.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
+        assertEquals(ONE.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().marginScale);
         assertEquals(0, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().repeat);
 
-        assertEquals(now.plusHours(DEFAULT_SNOOZE_HOURS), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().listeningDate);
+        assertEquals(plusHours(now, DEFAULT_SNOOZE_HOURS), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().listeningDate);
         assertEquals(now, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
         assertEquals(0, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().repeat);
 
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().listeningDate);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().listeningDate);
         assertEquals(now, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);
         assertEquals(-2, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().repeat);
 
-        assertEquals(now.plusHours(DEFAULT_SNOOZE_HOURS), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().listeningDate);
+        assertEquals(plusHours(now, DEFAULT_SNOOZE_HOURS), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().listeningDate);
         assertEquals(now, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().margin);
         assertEquals(21-1, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().repeat);
@@ -2343,27 +2346,27 @@ public abstract class AlertsDaoTest {
         long alertId1 = alert1.id;
         long alertId2 = alert2.id;
 
-        alerts.matchedAlertBatchUpdates(now.plusMinutes(3L), updater -> {
+        alerts.matchedAlertBatchUpdates(plusMinutes(now, 3L), updater -> {
             updater.batchId(alertId1);
             updater.batchId(alertId2);
         });
 
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().listeningDate);
-        assertEquals(now.plusMinutes(3L), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().listeningDate);
+        assertEquals(plusMinutes(now, 3L), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
         assertEquals(-1, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().repeat);
 
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().listeningDate);
-        assertEquals(now.plusMinutes(3L), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().lastTrigger);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().listeningDate);
+        assertEquals(plusMinutes(now, 3L), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
         assertEquals(-1, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().repeat);
 
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().listeningDate);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().listeningDate);
         assertEquals(now, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);
         assertEquals(-2, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().repeat);
 
-        assertEquals(now.plusHours(DEFAULT_SNOOZE_HOURS), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().listeningDate);
+        assertEquals(plusHours(now, DEFAULT_SNOOZE_HOURS), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().listeningDate);
         assertEquals(now, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().margin);
         assertEquals(21-1, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().repeat);
@@ -2376,36 +2379,41 @@ public abstract class AlertsDaoTest {
         setServerSettings(serverSettings, TEST_SERVER_ID);
 
         assertThrows(NullPointerException.class, () -> alerts.marginAlertBatchUpdates(DatesTest.nowUtc(), null));
-        assertThrows(NullPointerException.class, () -> alerts.marginAlertBatchUpdates(null, mock()));
+        assertThrows(IllegalArgumentException.class, () -> alerts.marginAlertBatchUpdates(NO_DATE, mock()));
 
-        Alert alert1 = createTestAlert().withLastTriggerMargin(null, ONE);
+        Alert alert1 = createTestAlert().withLastTriggerMargin(NO_DATE, ONE);
         alert1 = setId(alert1, alerts.addAlert(alert1));
-        Alert alert2 = createTestAlert().withLastTriggerMargin(null, TWO);
+        Alert alert2 = createTestAlert().withLastTriggerMargin(NO_DATE, TWO);
         alert2 = setId(alert2, alerts.addAlert(alert2));
-        Alert alert3 = createTestAlert().withLastTriggerMargin(null, TEN);
+        Alert alert3 = createTestAlert().withLastTriggerMargin(NO_DATE, TEN);
         alert3 = setId(alert3, alerts.addAlert(alert3));
-        Alert alert4 = createTestAlert().withLastTriggerMargin(null, TEN);
+        Alert alert4 = createTestAlert().withLastTriggerMargin(NO_DATE, TEN);
         alert4 = setId(alert4, alerts.addAlert(alert4));
 
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).isPresent());
-        assertEquals(ONE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
+        assertEquals(ONE.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
+        assertEquals(ONE.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().marginScale);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).isPresent());
-        assertEquals(TWO, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().lastTrigger);
+        assertEquals(TWO.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
+        assertEquals(TWO.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().marginScale);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().lastTrigger);
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).isPresent());
-        assertEquals(TEN, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().lastTrigger);
+        assertEquals(TEN.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);
+        assertEquals(TEN.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().marginScale);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().lastTrigger);
         assertTrue(alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).isPresent());
-        assertEquals(TEN, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().margin);
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().lastTrigger);
+        assertEquals(TEN.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().margin);
+        assertEquals(TEN.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().marginScale);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().lastTrigger);
 
         var alertIds = List.of(alert2.id, alert3.id, alert4.id);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(MILLIS); // clear the nanoseconds as sqlite save milliseconds
+        long now = DatesTest.nowUtc();
         alerts.marginAlertBatchUpdates(now, updater -> alertIds.forEach(updater::batchId));
 
-        assertEquals(ONE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
-        assertNull(alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
+        assertEquals(ONE.mantissa(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
+        assertEquals(ONE.exp(), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().marginScale);
+        assertEquals(NO_DATE, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
         assertEquals(now, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);
@@ -2414,9 +2422,9 @@ public abstract class AlertsDaoTest {
         assertEquals(now, alerts.getAlert(TEST_CLIENT_TYPE, alert4.id).get().lastTrigger);
 
         long alertId1 = alert1.id;
-        alerts.marginAlertBatchUpdates(now.minusMinutes(3L), updater -> updater.batchId(alertId1));
+        alerts.marginAlertBatchUpdates(minusMinutes(now, 3L), updater -> updater.batchId(alertId1));
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
-        assertEquals(now.minusMinutes(3L), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
+        assertEquals(minusMinutes(now, 3L), alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().lastTrigger);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert1.id).get().margin);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert2.id).get().margin);
         assertEquals(MARGIN_DISABLED, alerts.getAlert(TEST_CLIENT_TYPE, alert3.id).get().margin);

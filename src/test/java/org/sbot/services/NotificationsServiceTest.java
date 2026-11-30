@@ -10,7 +10,6 @@ import org.sbot.entities.notifications.Notification;
 import org.sbot.entities.notifications.UpdatedNotification;
 import org.sbot.services.context.Context;
 import org.sbot.services.context.Context.DataServices;
-import org.sbot.services.context.ThreadSafeTxContext;
 import org.sbot.services.context.TransactionalContext;
 import org.sbot.services.dao.AlertsDao;
 import org.sbot.services.dao.NotificationsDao;
@@ -22,18 +21,13 @@ import org.sbot.services.matching.MatchingService;
 import org.sbot.utils.DatesTest;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
 
-import static java.math.BigDecimal.ONE;
 import static java.util.Collections.emptyMap;
 import static net.dv8tion.jda.api.requests.ErrorResponse.UNKNOWN_MEMBER;
 import static net.dv8tion.jda.api.requests.ErrorResponse.UNKNOWN_USER;
 import static org.jdbi.v3.core.transaction.TransactionIsolationLevel.READ_COMMITTED;
-import static org.jdbi.v3.core.transaction.TransactionIsolationLevel.READ_UNCOMMITTED;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
@@ -44,6 +38,7 @@ import static org.sbot.entities.notifications.Notification.NotificationStatus.*;
 import static org.sbot.entities.notifications.RecipientType.DISCORD_USER;
 import static org.sbot.entities.settings.ServerSettings.DEFAULT_BOT_CHANNEL;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
+import static org.sbot.utils.MutableDecimalTest.ONE;
 
 class NotificationsServiceTest {
 
@@ -59,21 +54,18 @@ class NotificationsServiceTest {
         DataServices dataServices = mock();
         when(context.dataServices()).thenReturn(dataServices);
         when(dataServices.notificationsDao()).thenReturn(v -> notificationsDao);
-        when(notificationsDao.getNewNotifications(anyLong())).thenAnswer(a -> {
-            LockSupport.parkNanos(Duration.ofMillis(250L).toNanos());
-            return List.of();
-        });
+        when(notificationsDao.getNewNotifications(anyLong())).thenReturn(List.of());
         var txCtx = new TransactionalContext(context, READ_COMMITTED);
-        var notificationService = new NotificationsService(txCtx);
-        LockSupport.parkNanos(Duration.ofMillis(500L).toNanos());
-        verify(notificationsDao).getNewNotifications(anyLong());
-        notificationService.sendNotifications(); // check sendNotification is not done for each call
-        notificationService.sendNotifications();
-        notificationService.sendNotifications();
-        notificationService.sendNotifications();
-        notificationService.sendNotifications();
-        LockSupport.parkNanos(Duration.ofMillis(700L).toNanos());
-        verify(notificationsDao, atMost(3)).getNewNotifications(anyLong());
+        try (var notificationService = new NotificationsService(txCtx)) {
+            verifyNoInteractions(notificationsDao);
+            notificationService.start();
+            var order = inOrder(notificationsDao);
+            order.verify(notificationsDao, timeout(2_000)).requeue(SENDING);
+            order.verify(notificationsDao, timeout(2_000)).requeue(RETRY);
+            order.verify(notificationsDao, timeout(2_000)).getNewNotifications(anyLong());
+            notificationService.sendNotifications();
+            verify(notificationsDao, timeout(2_000).times(2)).getNewNotifications(anyLong());
+        }
     }
 
     @Test
@@ -130,13 +122,9 @@ class NotificationsServiceTest {
         when(notificationsDao.getNewNotifications(anyLong())).thenReturn(List.of());
         var txCtx = new TransactionalContext(context, READ_COMMITTED);
         var notificationService = new NotificationsService(txCtx);
-        LockSupport.parkNanos(Duration.ofMillis(500L).toNanos());
-        verify(notificationsDao).getNewNotifications(anyLong());
-        verify(notificationsDao).statusBatchUpdate(eq(SENDING), any());
-
         assertEquals(0, notificationService.loadNewNotifications().size());
-        verify(notificationsDao, times(2)).getNewNotifications(anyLong());
-        verify(notificationsDao, times(2)).statusBatchUpdate(eq(SENDING), any());
+        verify(notificationsDao).getNewNotifications(anyLong());
+        verify(notificationsDao, never()).statusBatchUpdate(eq(SENDING), any());
     }
 
     @Test
@@ -150,14 +138,13 @@ class NotificationsServiceTest {
         when(context.dataServices()).thenReturn(dataServices);
 
         when(services.discord()).thenReturn(discord);
-        var txCtx = new ThreadSafeTxContext(context, READ_COMMITTED, 2);
+        var txCtx = new TransactionalContext(context, READ_COMMITTED);
         var notificationService = new NotificationsService(txCtx);
 
-        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordUserNotifications(null, "555", List.of()));
-        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordUserNotifications(txCtx, null, List.of()));
-        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordUserNotifications(txCtx, "555", null));
+        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordUserNotifications(null, List.of()));
+        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordUserNotifications("555", null));
 
-        notificationService.sendDiscordUserNotifications(txCtx, "555", List.of());
+        notificationService.sendDiscordUserNotifications("555", List.of());
         verify(discord).userPrivateChannel(eq("555"), any(), any());
     }
 
@@ -189,20 +176,15 @@ class NotificationsServiceTest {
         var txCtx = new TransactionalContext(context, READ_COMMITTED);
         var notificationService = new NotificationsService(txCtx);
 
-        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordServerNotifications(null, "" + serverId, List.of(notification1, notification2)));
-        assertThrows(NumberFormatException.class, () -> notificationService.sendDiscordServerNotifications(new ThreadSafeTxContext(context, READ_COMMITTED, 2), null, List.of(notification1, notification2)));
-        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordServerNotifications(new ThreadSafeTxContext(context, READ_COMMITTED, 2), "" + serverId, null));
+        assertThrows(NumberFormatException.class, () -> notificationService.sendDiscordServerNotifications(null, List.of(notification1, notification2)));
+        assertThrows(NullPointerException.class, () -> notificationService.sendDiscordServerNotifications("" + serverId, null));
 
         when(discord.guildServer("555")).thenReturn(null);
         when(alertsDao.getUserIdsByServerId(TEST_CLIENT_TYPE, serverId)).thenReturn(List.of(userId));
         when(userSettingsDao.getLocales(List.of(ClientTypeUserId.of(DISCORD, userId)))).thenReturn(emptyMap());
 
         // no guild, check server alerts are migrated to user private channel
-        var txContext = spy(new ThreadSafeTxContext(context, READ_COMMITTED, 2));
-        AtomicBoolean afterCommitDone = new AtomicBoolean(false);
-        txContext.afterCommit(() -> afterCommitDone.set(true));
-        assertFalse(afterCommitDone.get());
-        notificationService.sendDiscordServerNotifications(txContext, "" + serverId, List.of(notification1, notification2));
+        notificationService.sendDiscordServerNotifications("" + serverId, List.of(notification1, notification2));
 
         verify(discord).guildServer("" + serverId);
         verify(alertsDao).getUserIdsByServerId(TEST_CLIENT_TYPE, serverId);
@@ -211,8 +193,6 @@ class NotificationsServiceTest {
         verify(userSettingsDao).getLocales(List.of(ClientTypeUserId.of(DISCORD, userId)));
         verify(notificationsDao).addNotification(any());
         verify(notificationsDao).statusRecipientBatchUpdate(eq(NEW), eq(String.valueOf(userId)), eq(DISCORD_USER), any());
-        assertTrue(afterCommitDone.get());
-        verify(txContext).commit(2);
 
         // check notifications are send
         Guild guild = mock();
@@ -220,7 +200,7 @@ class NotificationsServiceTest {
         TextChannel textChannel = mock();
         when(guild.getTextChannelsByName(DEFAULT_BOT_CHANNEL, false)).thenReturn(List.of(textChannel));
         when(guild.retrieveMemberById(userId)).thenReturn(mock());
-        notificationService.sendDiscordServerNotifications(new ThreadSafeTxContext(context, READ_COMMITTED, 2), "" + serverId, List.of(notification1, notification2));
+        notificationService.sendDiscordServerNotifications("" + serverId, List.of(notification1, notification2));
 
         verify(guild).retrieveMemberById(userId);
         verify(discord, times(2)).guildServer("" + serverId);
@@ -259,14 +239,13 @@ class NotificationsServiceTest {
         var txCtx = new TransactionalContext(context, READ_COMMITTED);
         var notificationService = new NotificationsService(txCtx);
 
-        assertThrows(NullPointerException.class, () -> notificationService.errorHandler(null, "123", List.of()));
-        assertThrows(NullPointerException.class, () -> notificationService.errorHandler(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1), null, List.of()));
-        assertThrows(NullPointerException.class, () -> notificationService.errorHandler(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1), "123", null));
+        assertThrows(NullPointerException.class, () -> notificationService.errorHandler(null, List.of()));
+        assertThrows(NullPointerException.class, () -> notificationService.errorHandler("123", null));
 
-        var errorHandler = notificationService.errorHandler(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1), "123", List.of());
+        var errorHandler = notificationService.errorHandler("123", List.of());
 
-        errorHandler.accept(new Exception()); // network error, should set status NEW
-        verify(notificationsDao).statusBatchUpdate(eq(NEW), any());
+        errorHandler.accept(new Exception()); // network error, wait for the retry interval
+        verify(notificationsDao).statusBatchUpdate(eq(RETRY), any());
 
         ErrorResponseException error = mock();
         when(error.getErrorResponse()).thenReturn(UNKNOWN_USER);
@@ -285,27 +264,23 @@ class NotificationsServiceTest {
         var notificationService = new NotificationsService(txCtx);
         Guild guild = mock();
 
-        assertThrows(NullPointerException.class, () -> notificationService.discordMemberErrorHandler(null, mock(), 123L, List.of()));
-        assertThrows(NullPointerException.class, () -> notificationService.discordMemberErrorHandler(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1), null, 123L, List.of()));
-        assertThrows(NullPointerException.class, () -> notificationService.discordMemberErrorHandler(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1), mock(), 123L, null));
+        assertThrows(NullPointerException.class, () -> notificationService.discordMemberErrorHandler(null, 123L, List.of()));
+        assertThrows(NullPointerException.class, () -> notificationService.discordMemberErrorHandler(mock(), 123L, null));
 
         Notification notification = mock();
-        var txContext = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 3));
-        var errorHandler = notificationService.discordMemberErrorHandler(txContext, guild, 123L, List.of(notification));
+        var errorHandler = notificationService.discordMemberErrorHandler(guild, 123L, List.of(notification));
 
-        errorHandler.accept(new Exception()); // network error, should set status NEW
-        verify(notificationsDao).statusBatchUpdate(eq(NEW), any());
+        errorHandler.accept(new Exception()); // network error, wait for the retry interval
+        verify(notificationsDao).statusBatchUpdate(eq(RETRY), any());
         verify(notificationsDao, never()).statusRecipientBatchUpdate(any(), any(), any(), any());
         verify(notificationsDao, never()).delete(any());
-        verify(txContext).commit(1);
 
         ErrorResponseException error = mock();
         when(error.getErrorResponse()).thenReturn(UNKNOWN_USER);
         errorHandler.accept(error); // user removed, should delete the notification
-        verify(notificationsDao).statusBatchUpdate(eq(NEW), any());
+        verify(notificationsDao).statusBatchUpdate(eq(RETRY), any());
         verify(notificationsDao, never()).statusRecipientBatchUpdate(any(), any(), any(), any());
         verify(notificationsDao).delete(any());
-        verify(txContext, times(2)).commit(1);
 
         when(error.getErrorResponse()).thenReturn(UNKNOWN_MEMBER);
         AlertsDao alertsDao = mock();
@@ -314,7 +289,6 @@ class NotificationsServiceTest {
         verify(notificationsDao).delete(any());
         verify(notificationsDao).statusRecipientBatchUpdate(eq(NEW), eq("123"), eq(DISCORD_USER), any());
         verify(alertsDao).updateServerIdOf(any(), eq(PRIVATE_MESSAGES));
-        verify(txContext, times(3)).commit(1);
     }
 
     @Test
@@ -332,16 +306,11 @@ class NotificationsServiceTest {
         var txCtx = new TransactionalContext(context, READ_COMMITTED);
         var notificationService = new NotificationsService(txCtx);
 
-        var thContext = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1));
-        assertThrows(NullPointerException.class, () -> notificationService.migrateServerAlerts(thContext, mock(), "123", null));
-        assertThrows(NullPointerException.class, () -> notificationService.migrateServerAlerts(null, mock(), "123", List.of()));
-        assertThrows(NumberFormatException.class, () -> notificationService.migrateServerAlerts(thContext, mock(), null, List.of()));
-        verify(thContext).commit(0);
-
-        var txContext = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1));
+        assertThrows(NullPointerException.class, () -> notificationService.migrateServerAlerts(mock(), "123", null));
+        assertThrows(NumberFormatException.class, () -> notificationService.migrateServerAlerts(mock(), null, List.of()));
 
         when(alertsDao.getUserIdsByServerId(DISCORD, 123L)).thenReturn(List.of(312L, 222L));
-        notificationService.migrateServerAlerts(txContext, null, "123", List.of());
+        notificationService.migrateServerAlerts(null, "123", List.of());
 
         // server migration
         verify(alertsDao).getUserIdsByServerId(DISCORD, 123L);
@@ -352,11 +321,9 @@ class NotificationsServiceTest {
         // user notification migration, empty list, nothing done
         verify(notificationsDao, never()).statusRecipientBatchUpdate(eq(NEW), any(), eq(DISCORD_USER), any());
         verify(notificationsDao, never()).delete(any());
-        verify(txContext).commit(0);
 
-        txContext = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1));
         var notification = MatchingNotification.of(DatesTest.nowUtc(), DEFAULT_LOCALE, MatchingService.MatchingAlert.MatchingStatus.MARGIN, createTestAlert(), new DatedPrice(ONE, DatesTest.nowUtc()));
-        notificationService.migrateServerAlerts(txContext, null, "123", List.of(notification));
+        notificationService.migrateServerAlerts(null, "123", List.of(notification));
         verify(alertsDao, times(2)).getUserIdsByServerId(DISCORD, 123L);
         verify(alertsDao, times(2)).updateServerIdOf(AlertsDao.SelectionFilter.ofServer(DISCORD, 123L, null), PRIVATE_MESSAGES);
         verify(userSettingsDao, times(2)).getLocales(List.of(ClientTypeUserId.of(DISCORD, 312L), ClientTypeUserId.of(DISCORD, 222L)));
@@ -364,12 +331,10 @@ class NotificationsServiceTest {
 
         // user notification migration
         verify(notificationsDao).statusRecipientBatchUpdate(eq(NEW), any(), eq(DISCORD_USER), any());
-        verify(txContext).commit(1);
         verify(notificationsDao, never()).delete(any());
 
-        txContext = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 3));
         var noUserNotification = UpdatedNotification.of(TEST_CLIENT_TYPE, DatesTest.nowUtc(), DEFAULT_LOCALE, 123L, 321L, "field", "newValue", "guildName");
-        notificationService.migrateServerAlerts(txContext, null, "123", List.of(notification, notification, noUserNotification));
+        notificationService.migrateServerAlerts(null, "123", List.of(notification, notification, noUserNotification));
         verify(alertsDao, times(3)).getUserIdsByServerId(DISCORD, 123L);
         verify(alertsDao, times(3)).updateServerIdOf(AlertsDao.SelectionFilter.ofServer(DISCORD, 123L, null), PRIVATE_MESSAGES);
         verify(userSettingsDao, times(3)).getLocales(List.of(ClientTypeUserId.of(DISCORD, 312L), ClientTypeUserId.of(DISCORD, 222L)));
@@ -377,8 +342,6 @@ class NotificationsServiceTest {
 
         // user notification migration
         verify(notificationsDao, times(2)).statusRecipientBatchUpdate(eq(NEW), any(), eq(DISCORD_USER), any());
-        verify(txContext).commit(1);
-        verify(txContext).commit(2);
         verify(notificationsDao).delete(any());
     }
 
@@ -396,23 +359,13 @@ class NotificationsServiceTest {
         Guild guild = mock();
         Notification notification = mock();
 
-        var txContext = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1));
-        notificationService.migrateUserAlerts(txContext, TEST_CLIENT_TYPE, guild, 123L, List.of(notification));
+        notificationService.migrateUserAlerts(TEST_CLIENT_TYPE, guild, 123L, List.of(notification));
         verify(notificationsDao).statusRecipientBatchUpdate(eq(NEW), eq("123"), eq(DISCORD_USER), any());
         verify(alertsDao).updateServerIdOf(any(), eq(PRIVATE_MESSAGES));
-        verify(txContext).commit(1);
 
-        var ftx = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 1));
-        assertThrows(IllegalStateException.class, () -> notificationService.migrateUserAlerts(ftx, TEST_CLIENT_TYPE, guild, 123L, List.of(notification, notification)));
+        notificationService.migrateUserAlerts(TEST_CLIENT_TYPE, guild, 123L, List.of(notification, notification));
         verify(notificationsDao, times(2)).statusRecipientBatchUpdate(eq(NEW), eq("123"), eq(DISCORD_USER), any());
         verify(alertsDao, times(2)).updateServerIdOf(any(), eq(PRIVATE_MESSAGES));
-        verify(ftx).commit(2);
-
-        txContext = spy(txCtx.asThreadSafeTxContext(READ_UNCOMMITTED, 2));
-        notificationService.migrateUserAlerts(txContext, TEST_CLIENT_TYPE, guild, 123L, List.of(notification, notification));
-        verify(notificationsDao, times(3)).statusRecipientBatchUpdate(eq(NEW), eq("123"), eq(DISCORD_USER), any());
-        verify(alertsDao, times(3)).updateServerIdOf(any(), eq(PRIVATE_MESSAGES));
-        verify(txContext).commit(2);
     }
 
     @Test
@@ -438,19 +391,14 @@ class NotificationsServiceTest {
         when(dataServices.notificationsDao()).thenReturn(v -> notificationsDao);
         var txCtx = new TransactionalContext(context, READ_COMMITTED);
         var notificationService = new NotificationsService(txCtx);
-        var txContext = spy(new ThreadSafeTxContext(context, READ_COMMITTED, 1));
+
         Notification notification = mock();
 
-        notificationService.updateStatusCallback(txContext, List.of(notification), false);
-        verify(notificationsDao).statusBatchUpdate(eq(NEW), any());
-        verify(txContext).afterCommit(any());
-        verify(txContext).commit(1);
+        notificationService.updateStatusCallback(List.of(notification), false);
+        verify(notificationsDao).statusBatchUpdate(eq(RETRY), any());
 
-        txContext = spy(new ThreadSafeTxContext(context, READ_COMMITTED, 2));
-        notificationService.updateStatusCallback(txContext, List.of(notification, notification), true);
+        notificationService.updateStatusCallback(List.of(notification, notification), true);
         verify(notificationsDao).statusBatchUpdate(eq(BLOCKED), any());
-        verify(txContext, never()).afterCommit(any());
-        verify(txContext).commit(2);
     }
 
     @Test
@@ -460,16 +408,14 @@ class NotificationsServiceTest {
         DataServices dataServices = mock();
         when(context.dataServices()).thenReturn(dataServices);
         when(dataServices.notificationsDao()).thenReturn(v -> notificationsDao);
-        var txContext = spy(new ThreadSafeTxContext(context, READ_COMMITTED, 1));
+
+        var notificationService = new NotificationsService(new TransactionalContext(context, READ_COMMITTED));
         Notification notification = mock();
 
-        NotificationsService.deleteCallback(txContext, List.of(notification));
+        notificationService.deleteCallback(List.of(notification));
         verify(notificationsDao).delete(any());
-        verify(txContext).commit(1);
 
-        txContext = spy(new ThreadSafeTxContext(context, READ_COMMITTED, 2));
-        NotificationsService.deleteCallback(txContext, List.of(notification, notification));
+        notificationService.deleteCallback(List.of(notification, notification));
         verify(notificationsDao, times(2)).delete(any());
-        verify(txContext).commit(2);
     }
 }

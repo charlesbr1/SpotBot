@@ -6,12 +6,12 @@ import org.sbot.entities.alerts.Alert.Type;
 import org.sbot.entities.alerts.ClientType;
 import org.sbot.utils.ArgumentValidator;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimal;
+import org.sbot.utils.MutableDecimalParser;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -57,8 +57,8 @@ public final class StringArgumentReader implements ArgumentReader {
     }
 
     @Override
-    public Optional<BigDecimal> getNumber(@NotNull String unused) {
-        return getNext(number -> new BigDecimal(number.replaceFirst(",", ".")));
+    public Optional<MutableDecimal> getDecimal(@NotNull String fieldName) {
+        return getNext(number -> MutableDecimalParser.parse(number.replace(',', '.')));
     }
 
     @Override
@@ -67,7 +67,7 @@ public final class StringArgumentReader implements ArgumentReader {
     }
 
     @Override
-    public Optional<ZonedDateTime> getDateTime(@NotNull Locale locale, @Nullable ZoneId timezone, @NotNull Clock clock, @NotNull String unused) {
+    public Optional<Long> getDateTime(@NotNull Locale locale, @Nullable ZoneId timezone, @NotNull Clock clock, @NotNull String unused) {
         return getNext(date -> Dates.parse(locale, timezone, clock, date));
     }
 

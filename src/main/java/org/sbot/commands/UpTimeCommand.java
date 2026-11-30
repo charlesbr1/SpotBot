@@ -8,7 +8,7 @@ import org.sbot.commands.context.CommandContext;
 import org.sbot.entities.Message;
 import org.sbot.utils.Dates;
 
-import java.time.ZonedDateTime;
+import java.time.Instant;
 
 public final class UpTimeCommand extends CommandAdapter {
 
@@ -17,7 +17,7 @@ public final class UpTimeCommand extends CommandAdapter {
     private static final int RESPONSE_TTL_SECONDS = 10;
 
     private static final SlashCommandData options = Commands.slash(NAME, DESCRIPTION);
-    private static final ZonedDateTime start = ZonedDateTime.now();
+    private static final long start = Instant.now().toEpochMilli();
 
     public UpTimeCommand() {
         super(NAME, DESCRIPTION, options, RESPONSE_TTL_SECONDS);

@@ -6,17 +6,19 @@ import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData;
 import org.jetbrains.annotations.NotNull;
 import org.sbot.commands.context.CommandContext;
 import org.sbot.entities.Message;
-import org.sbot.entities.chart.Candlestick;
-import org.sbot.entities.chart.TimeFrame;
+import org.sbot.entities.chart.KLine;
+import org.sbot.exchanges.Exchange;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimal;
 
+import java.time.Clock;
 import java.util.List;
 
-import static java.util.Comparator.comparing;
 import static net.dv8tion.jda.api.interactions.commands.OptionType.STRING;
+import static org.sbot.exchanges.Exchange.EXCHANGES;
+import static org.sbot.utils.ArgumentValidator.PAIR_MAX_LENGTH;
+import static org.sbot.utils.ArgumentValidator.PAIR_MIN_LENGTH;
 import static org.sbot.utils.Tickers.formatPrice;
-import static org.sbot.exchanges.Exchanges.SUPPORTED_EXCHANGES;
-import static org.sbot.utils.ArgumentValidator.*;
 
 public final class QuoteCommand extends CommandAdapter {
 
@@ -27,11 +29,11 @@ public final class QuoteCommand extends CommandAdapter {
     private static final SlashCommandData options =
         Commands.slash(NAME, DESCRIPTION).addOptions(
                 option(STRING, EXCHANGE_ARGUMENT, "the exchange, like binance", true)
-                        .addChoices(SUPPORTED_EXCHANGES.stream().map(e -> new Command.Choice(e, e)).toList()),
+                        .addChoices(EXCHANGES.stream().map(e -> new Command.Choice(e, e)).toList()),
                 option(STRING, PAIR_ARGUMENT, "the pair, like EUR/USDT", true)
                         .setMinLength(PAIR_MIN_LENGTH).setMaxLength(PAIR_MAX_LENGTH));
 
-    record Arguments(String exchange, String pair) {}
+    record Arguments(Exchange exchange, String pair) {}
 
 
     public QuoteCommand() {
@@ -42,30 +44,29 @@ public final class QuoteCommand extends CommandAdapter {
     public void onCommand(@NotNull CommandContext context) {
         var arguments = arguments(context);
         LOGGER.debug("{} command - user {}, server {}, arguments {}", NAME, context.userId, context.serverId(), arguments);
-        context.reply(quote(context, arguments.exchange, arguments.pair.toUpperCase()), responseTtlSeconds);
+        context.reply(quote(context.clock(), arguments.exchange, arguments.pair), responseTtlSeconds);
     }
 
     static Arguments arguments(@NotNull CommandContext context) {
-        String exchange = requireSupportedExchange(context.args.getMandatoryString(EXCHANGE_ARGUMENT));
-        String pair = requirePairFormat(context.args.getMandatoryString(PAIR_ARGUMENT).toUpperCase());
+        Exchange exchange = context.args.getMandatoryExchange(EXCHANGE_ARGUMENT);
+        String pair = context.args.getMandatoryPair(exchange, PAIR_ARGUMENT);
         context.noMoreArgs();
         return new Arguments(exchange, pair);
     }
 
-    private Message quote(@NotNull CommandContext context, @NotNull String exchange, @NotNull String pair) {
-        return Message.of(embedBuilder(" ", OK_COLOR, parseCandlestick(pair, context.exchanges().get(exchange)
-                .orElseThrow(() -> new IllegalArgumentException("Unsupported exchange : " + exchange))
-                .getCandlesticks(pair, TimeFrame.ONE_MINUTE, 1))));
+    private Message quote(@NotNull Clock clock, @NotNull Exchange exchange, @NotNull String pair) {
+        var now = Dates.nowEpoch(clock);
+        return Message.of(embedBuilder(" ", OK_COLOR, parseKLine(now, pair, exchange.kLinesSince(pair, now - Dates.ONE_MINUTE_MILLIS))));
     }
 
     @NotNull
-    private static String parseCandlestick(@NotNull String pair, @NotNull List<Candlestick> candlestick) {
+    private static String parseKLine(long now, @NotNull String pair, @NotNull List<KLine> kLines) {
+        if (kLines.isEmpty()) {
+            return "No market data found for pair " + pair;
+        }
         String ticker2 = pair.substring(pair.indexOf('/') + 1);
-        return candlestick.stream()
-                .sorted(comparing(Candlestick::closeTime).reversed())
-                .map(c ->
-                "**[" + pair + "]**\n\n> " + formatPrice(c.close(), ticker2) +
-                "\n\n" + Dates.formatDiscordRelative(c.closeTime()))
-                .findFirst().orElse("No market data found for pair " + pair);
+        KLine latest = kLines.getLast();
+        return "**[" + pair + "]**\n\n> " + formatPrice(latest.getClose(MutableDecimal.empty()), ticker2) +
+                "\n\n" + Dates.formatDiscordRelative(Math.min(now, latest.closeTime()));
     }
 }

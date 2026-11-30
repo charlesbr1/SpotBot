@@ -3,13 +3,12 @@ package org.sbot.entities.notifications;
 import org.junit.jupiter.api.Test;
 import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.chart.DatedPrice;
-import org.sbot.services.MatchingService.MatchingAlert.MatchingStatus;
+import org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus;
 import org.sbot.utils.DatesTest;
 
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 
-import static java.math.BigDecimal.ONE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.sbot.entities.FieldParser.format;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
@@ -19,10 +18,11 @@ import static org.sbot.entities.notifications.Notification.NotificationStatus.*;
 import static org.sbot.entities.notifications.RecipientType.DISCORD_SERVER;
 import static org.sbot.entities.notifications.RecipientType.DISCORD_USER;
 import static org.sbot.entities.notifications.Notification.SOH;
+import static org.sbot.utils.MutableDecimalTest.ONE;
 
 class NotificationTest {
 
-    private static final ZonedDateTime now = DatesTest.nowUtc();
+    private static final long now = DatesTest.nowUtc();
 
     private static Notification createMatchingNotification() {
         return MatchingNotification.of(now, DEFAULT_LOCALE, MatchingStatus.MATCHED, createTestAlert(), new DatedPrice(ONE, now));
@@ -86,10 +86,13 @@ class NotificationTest {
         fields += format(notification.fields.get(Alert.Field.PAIR)) + SOH;
         fields += format(notification.fields.get(Alert.Field.MESSAGE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.FROM_PRICE)) + SOH;
+        fields += format(notification.fields.get(Alert.Field.FROM_PRICE_SCALE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.TO_PRICE)) + SOH;
+        fields += format(notification.fields.get(Alert.Field.TO_PRICE_SCALE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.FROM_DATE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.TO_DATE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.MARGIN)) + SOH;
+        fields += format(notification.fields.get(Alert.Field.MARGIN_SCALE)) + SOH;
         fields += format(notification.fields.get(Alert.Field.REPEAT)) + SOH;
         fields += format(notification.fields.get(Alert.Field.SNOOZE));
 

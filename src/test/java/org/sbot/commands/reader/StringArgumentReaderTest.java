@@ -2,8 +2,8 @@ package org.sbot.commands.reader;
 
 import org.junit.jupiter.api.Test;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimalParser;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -58,18 +58,18 @@ class StringArgumentReaderTest {
     }
 
     @Test
-    void getNumber() {
+    void getDecimal() {
         StringArgumentReader reader = new StringArgumentReader("test");
-        assertTrue(reader.getNumber("").isEmpty());
+        assertTrue(reader.getDecimal("").isEmpty());
         assertEquals("test", reader.getLastArgs("").get());
 
         reader = new StringArgumentReader("123");
-        assertEquals(new BigDecimal("123"), reader.getNumber("").get());
+        assertEquals(MutableDecimalParser.parse("123"), reader.getDecimal("").get());
 
         reader = new StringArgumentReader("12 3 ");
-        assertEquals(new BigDecimal("12"), reader.getNumber("").get());
-        assertEquals(new BigDecimal("3"), reader.getNumber("").get());
-        assertTrue(reader.getNumber("").isEmpty());
+        assertEquals(MutableDecimalParser.parse("12"), reader.getDecimal("").get());
+        assertEquals(MutableDecimalParser.parse("3"), reader.getDecimal("").get());
+        assertTrue(reader.getDecimal("").isEmpty());
         assertTrue(reader.getLastArgs("").isEmpty());
     }
 
@@ -136,17 +136,18 @@ class StringArgumentReaderTest {
 
         reader = new StringArgumentReader("now");
         ZonedDateTime now = LocalDateTime.now().atZone(UTC);
-        assertEquals(now, reader.getDateTime(Locale.US, null, Clock.fixed(now.toInstant(), now.getZone()), "").get());
+        long nowEpoch = now.toInstant().toEpochMilli();
+        assertEquals(nowEpoch, reader.getDateTime(Locale.US, null, Clock.fixed(now.toInstant(), now.getZone()), "").get());
         assertTrue(reader.getDateTime(Locale.US, null, mock(), "").isEmpty());
         assertTrue(reader.getLastArgs("").isEmpty());
 
         reader = new StringArgumentReader("NOW");
-        assertEquals(now.withZoneSameInstant(ZoneId.of("Z")), reader.getDateTime(Locale.US, ZoneId.of("Z"), Clock.fixed(now.toInstant(), UTC), "").get());
+        assertEquals(now.withZoneSameInstant(ZoneId.of("Z")).toInstant().toEpochMilli(), reader.getDateTime(Locale.US, ZoneId.of("Z"), Clock.fixed(now.toInstant(), UTC), "").get());
         assertTrue(reader.getDateTime(Locale.US, null, mock(), "").isEmpty());
         assertTrue(reader.getLastArgs("").isEmpty());
 
         reader = new StringArgumentReader("nOw");
-        assertEquals(now.withZoneSameInstant(ZoneId.of("Europe/Paris")), reader.getDateTime(Locale.US, ZoneId.of("Europe/Paris"), Clock.fixed(now.toInstant(), UTC), "").get());
+        assertEquals(now.withZoneSameInstant(ZoneId.of("Europe/Paris")).toInstant().toEpochMilli(), reader.getDateTime(Locale.US, ZoneId.of("Europe/Paris"), Clock.fixed(now.toInstant(), UTC), "").get());
         assertTrue(reader.getDateTime(Locale.US, null, mock(), "").isEmpty());
         assertTrue(reader.getLastArgs("").isEmpty());
     }
@@ -205,7 +206,7 @@ class StringArgumentReaderTest {
         assertEquals("<@21> 456 <@33>  12/11/2200-00:00 and the last  args", reader.getLastArgs("").get());
         assertEquals(21L, reader.getUserId(DISCORD, "").get());
         assertEquals("456 <@33>  12/11/2200-00:00 and the last  args", reader.getLastArgs("").get());
-        assertEquals(new BigDecimal("456"), reader.getNumber("").get());
+        assertEquals(MutableDecimalParser.parse("456"), reader.getDecimal("").get());
         assertEquals("<@33>  12/11/2200-00:00 and the last  args", reader.getLastArgs("").get());
         assertEquals(33L, reader.getUserId(DISCORD, "").get());
         assertEquals("12/11/2200-00:00 and the last  args", reader.getLastArgs("").get());
@@ -230,14 +231,14 @@ class StringArgumentReaderTest {
     }
 
     @Test
-    void getMandatoryNumber() {
+    void getMandatoryDecimal() {
         var reader = new StringArgumentReader("1.234");
-        assertEquals(new BigDecimal("1.234"), reader.getMandatoryNumber(""));
+        assertEquals(MutableDecimalParser.parse("1.234"), reader.getMandatoryDecimal(""));
         reader = new StringArgumentReader("1,234");
-        assertEquals(new BigDecimal("1.234"), reader.getMandatoryNumber(""));
+        assertEquals(MutableDecimalParser.parse("1.234"), reader.getMandatoryDecimal(""));
 
         var finalReader = new StringArgumentReader("abc");
-        assertThrows(IllegalArgumentException.class, () -> finalReader.getMandatoryNumber(""));
+        assertThrows(IllegalArgumentException.class, () -> finalReader.getMandatoryDecimal(""));
     }
 
     @Test
@@ -254,7 +255,7 @@ class StringArgumentReaderTest {
         var reader = new StringArgumentReader("12/11/2200-00:00");
         assertEquals(Dates.parse(Locale.US, Dates.UTC, mock(), "12/11/2200-00:00"), reader.getMandatoryDateTime(Locale.US, Dates.UTC, mock(), ""));
         reader = new StringArgumentReader("12/11/2200-00:00");
-        assertNotEquals(Dates.parse(Locale.US, Dates.UTC, mock(), "12/11/2200-00:00"), reader.getMandatoryDateTime(Locale.US, ZoneId.of("GMT"), mock(), ""));
+        assertNotEquals(Dates.parse(Locale.US, Dates.UTC, mock(), "12/11/2200-00:00"), reader.getMandatoryDateTime(Locale.US, ZoneId.of("Europe/Paris"), mock(), ""));
 
         var finalReader = new StringArgumentReader("abc");
         assertThrows(IllegalArgumentException.class, () -> finalReader.getMandatoryDateTime(Locale.US, UTC, mock(), ""));

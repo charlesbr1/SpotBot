@@ -10,15 +10,16 @@ import org.sbot.utils.Dates;
 import org.sbot.utils.DatesTest;
 
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
 import static org.sbot.entities.alerts.AlertTest.TEST_USER_ID;
 import static org.sbot.entities.alerts.AlertTest.createTestAlert;
 import static org.sbot.entities.alerts.ClientType.DISCORD;
 import static org.sbot.entities.settings.ServerSettings.*;
+import static org.sbot.utils.Dates.plusHours;
+import static org.sbot.utils.Dates.plusMinutes;
 import static org.sbot.utils.DatesTest.nowUtc;
 
 public abstract class ServerSettingsDaoTest {
@@ -29,7 +30,7 @@ public abstract class ServerSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> serverSettings.getServerSettings(null, 123L));
 
         long serverId = 123L;
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         assertTrue(serverSettings.getServerSettings(DISCORD, serverId).isEmpty());
         ServerSettings settings = new ServerSettings(serverId, Dates.UTC, DEFAULT_BOT_CHANNEL, DEFAULT_BOT_ROLE, DEFAULT_BOT_ROLE_ADMIN, now);
         serverSettings.addSettings(settings);
@@ -43,7 +44,7 @@ public abstract class ServerSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> serverSettings.addSettings(null));
 
         long serverId = 123L;
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         ServerSettings settings = new ServerSettings(serverId, Dates.UTC, DEFAULT_BOT_CHANNEL, DEFAULT_BOT_ROLE, DEFAULT_BOT_ROLE_ADMIN, now);
         assertTrue(serverSettings.getServerSettings(DISCORD, serverId).isEmpty());
         serverSettings.addSettings(settings);
@@ -62,7 +63,7 @@ public abstract class ServerSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerTimezone(null, 1L, Dates.UTC));
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerTimezone(DISCORD, 1L, null));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         ServerSettings settings = new ServerSettings(serverId, Dates.UTC, DEFAULT_BOT_CHANNEL, DEFAULT_BOT_ROLE, DEFAULT_BOT_ROLE_ADMIN, now);
         serverSettings.addSettings(settings);
         assertTrue(serverSettings.getServerSettings(DISCORD, serverId).isPresent());
@@ -79,7 +80,7 @@ public abstract class ServerSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerSpotBotChannel(null, 1L, "spotChannel"));
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerSpotBotChannel(DISCORD, 1L, null));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         ServerSettings settings = new ServerSettings(serverId, Dates.UTC, DEFAULT_BOT_CHANNEL, DEFAULT_BOT_ROLE, DEFAULT_BOT_ROLE_ADMIN, now);
         serverSettings.addSettings(settings);
         assertTrue(serverSettings.getServerSettings(DISCORD, serverId).isPresent());
@@ -96,7 +97,7 @@ public abstract class ServerSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerSpotBotRole(null, 1L, "role"));
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerSpotBotRole(DISCORD, 1L, null));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         ServerSettings settings = new ServerSettings(serverId, Dates.UTC, DEFAULT_BOT_CHANNEL, DEFAULT_BOT_ROLE, DEFAULT_BOT_ROLE_ADMIN, now);
         serverSettings.addSettings(settings);
         assertTrue(serverSettings.getServerSettings(DISCORD, serverId).isPresent());
@@ -113,7 +114,7 @@ public abstract class ServerSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerSpotBotAdminRole(null, 1L, "Adminrole"));
         assertThrows(NullPointerException.class, () -> serverSettings.updateServerSpotBotAdminRole(DISCORD, 1L, null));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         ServerSettings settings = new ServerSettings(serverId, Dates.UTC, DEFAULT_BOT_CHANNEL, DEFAULT_BOT_ROLE, DEFAULT_BOT_ROLE_ADMIN, now);
         serverSettings.addSettings(settings);
         assertTrue(serverSettings.getServerSettings(DISCORD, serverId).isPresent());
@@ -127,31 +128,31 @@ public abstract class ServerSettingsDaoTest {
     @MethodSource("provideDao")
     void updateLastAccess(ServerSettingsDao serverSettings) {
         long serverId = 567L;
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         assertThrows(NullPointerException.class, () -> serverSettings.updateLastAccess(null, 1L, now));
-        assertThrows(NullPointerException.class, () -> serverSettings.updateLastAccess(DISCORD, 1L, null));
+        assertThrows(IllegalArgumentException.class, () -> serverSettings.updateLastAccess(DISCORD, 1L, NO_DATE));
 
         ServerSettings settings = new ServerSettings(serverId, Dates.UTC, DEFAULT_BOT_CHANNEL, DEFAULT_BOT_ROLE, DEFAULT_BOT_ROLE_ADMIN, now);
         serverSettings.addSettings(settings);
         assertTrue(serverSettings.getServerSettings(DISCORD, serverId).isPresent());
         assertEquals(now, serverSettings.getServerSettings(DISCORD, serverId).get().lastAccess());
 
-        serverSettings.updateLastAccess(DISCORD, serverId, now.plusMinutes(73L));
-        assertEquals(now.plusMinutes(73L), serverSettings.getServerSettings(DISCORD, serverId).get().lastAccess());
+        serverSettings.updateLastAccess(DISCORD, serverId, plusMinutes(now, 73L));
+        assertEquals(plusMinutes(now, 73L), serverSettings.getServerSettings(DISCORD, serverId).get().lastAccess());
     }
 
     @ParameterizedTest
     @MethodSource("provideAlertWithSettingsDao")
     void deleteHavingLastAccessBeforeAndNotInAlerts(AlertsDao alerts, UserSettingsDao userSettings, ServerSettingsDao serverSettings) {
         assertThrows(NullPointerException.class, () -> serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(null, DatesTest.nowUtc()));
-        assertThrows(NullPointerException.class, () -> serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, null));
+        assertThrows(IllegalArgumentException.class, () -> serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, NO_DATE));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = nowUtc();
         var server1 = new ServerSettings(1L, Dates.UTC, "channel1", "role1", "admin1", now);
-        var server2 = new ServerSettings(2L, Dates.UTC, "channel1", "role1", "admin1", now.minusHours(1L));
-        var server3 = new ServerSettings(3L, Dates.UTC, "channel1", "role1", "admin1", now.minusDays(1L));
-        var server4 = new ServerSettings(4L, Dates.UTC, "channel1", "role1", "admin1", now.minusWeeks(1L));
-        var server5 = new ServerSettings(5L, Dates.UTC, "channel1", "role1", "admin1", now.minusDays(1L));
+        var server2 = new ServerSettings(2L, Dates.UTC, "channel1", "role1", "admin1", plusHours(now, -1L));
+        var server3 = new ServerSettings(3L, Dates.UTC, "channel1", "role1", "admin1", plusHours(now, -24L));
+        var server4 = new ServerSettings(4L, Dates.UTC, "channel1", "role1", "admin1", plusHours(now, -24L * 7L));
+        var server5 = new ServerSettings(5L, Dates.UTC, "channel1", "role1", "admin1", plusHours(now, -24L));
         serverSettings.addSettings(server1);
         serverSettings.addSettings(server2);
         serverSettings.addSettings(server3);
@@ -166,29 +167,29 @@ public abstract class ServerSettingsDaoTest {
         assertTrue(serverSettings.getServerSettings(DISCORD, server4.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server5.discordServerId()).isPresent());
 
-        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusMonths(1L));
+        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -24L * 7L * 4L));
         assertTrue(serverSettings.getServerSettings(DISCORD, server1.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server2.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server3.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server4.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server5.discordServerId()).isPresent());
 
-        now = now.plusMinutes(1L);
-        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusWeeks(1L));
+        now = plusMinutes(now, 1L);
+        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -24L * 7L));
         assertTrue(serverSettings.getServerSettings(DISCORD, server1.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server2.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server3.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server4.discordServerId()).isEmpty());
         assertTrue(serverSettings.getServerSettings(DISCORD, server5.discordServerId()).isPresent());
 
-        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusDays(1L));
+        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -24L));
         assertTrue(serverSettings.getServerSettings(DISCORD, server1.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server2.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server3.discordServerId()).isEmpty());
         assertTrue(serverSettings.getServerSettings(DISCORD, server4.discordServerId()).isEmpty());
         assertTrue(serverSettings.getServerSettings(DISCORD, server5.discordServerId()).isPresent());
 
-        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusHours(1L));
+        serverSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -1L));
         assertTrue(serverSettings.getServerSettings(DISCORD, server1.discordServerId()).isPresent());
         assertTrue(serverSettings.getServerSettings(DISCORD, server2.discordServerId()).isEmpty());
         assertTrue(serverSettings.getServerSettings(DISCORD, server3.discordServerId()).isEmpty());

@@ -1,9 +1,8 @@
 package org.sbot.services.dao;
 
 import org.jetbrains.annotations.NotNull;
-import org.sbot.entities.chart.Candlestick;
+import org.sbot.entities.chart.KLine;
 
-import java.time.ZonedDateTime;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -15,13 +14,13 @@ public interface LastCandlesticksDao {
     @NotNull
     Map<String, Set<String>> getPairsByExchanges();
 
-    Optional<ZonedDateTime> getLastCandlestickCloseTime(@NotNull String exchange, @NotNull String pair);
+    Optional<Long> getLastCandlestickCloseTime(@NotNull String exchange, @NotNull String pair);
 
-    Optional<Candlestick> getLastCandlestick(@NotNull String exchange, @NotNull String pair);
+    Optional<KLine> getLastCandlestick(@NotNull String exchange, @NotNull String pair);
 
-    void setLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull Candlestick candlestick);
+    void setLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull KLine kLine);
 
-    void updateLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull Candlestick candlestick);
+    void updateLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull KLine kLine);
 
     void delete(@NotNull Consumer<BatchEntry> deleter);
 }

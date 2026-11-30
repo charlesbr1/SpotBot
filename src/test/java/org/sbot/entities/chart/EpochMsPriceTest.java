@@ -29,12 +29,12 @@ class EpochMsPriceTest {
         assertThrows(NullPointerException.class, () -> epochPrice.getPrice(null));
         var priceBuffer = MutableDecimal.empty();
         epochPrice.getPrice(priceBuffer);
-        assertEquals(1L, priceBuffer.value());
-        assertEquals((byte) 0, priceBuffer.scale());
+        assertEquals(1L, priceBuffer.mantissa());
+        assertEquals((byte) 0, priceBuffer.exp());
 
         var epochPrice2 = new EpochMsPrice(now, 123L, (byte) -32);
         epochPrice2.getPrice(priceBuffer);
-        assertEquals(123L, priceBuffer.value());
-        assertEquals((byte) -32, priceBuffer.scale());
+        assertEquals(123L, priceBuffer.mantissa());
+        assertEquals((byte) -32, priceBuffer.exp());
     }
 }

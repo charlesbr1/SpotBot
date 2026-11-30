@@ -31,14 +31,16 @@ import java.util.stream.Stream;
 
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
-import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
 import static net.dv8tion.jda.api.entities.Message.MAX_EMBED_COUNT;
 import static net.dv8tion.jda.api.requests.ErrorResponse.*;
+import static org.sbot.entities.alerts.ClientType.DISCORD;
+import static org.sbot.utils.ArgumentValidator.asChannel;
+import static org.sbot.utils.ArgumentValidator.asRole;
 import static org.sbot.utils.PartitionSpliterator.split;
 import static org.sbot.utils.PropertiesReader.readFile;
 
-public final class Discord {
+public final class Discord implements AutoCloseable {
 
     private static final Logger LOGGER = LogManager.getLogger(Discord.class);
 
@@ -51,9 +53,30 @@ public final class Discord {
 
     public Discord(@NotNull Context context, @NotNull List<CommandListener> commands, @NotNull List<InteractionListener> interactions) {
         jda = loadDiscordConnection(context.parameters().discordTokenFile());
-        registerCommands(commands);
-        registerInteractions(interactions);
+        try {
+            registerCommands(commands);
+            registerInteractions(interactions);
+        } catch (RuntimeException | Error failure) {
+            jda.shutdownNow();
+            throw failure;
+        }
+    }
+
+    public void startListening(@NotNull Context context) {
         jda.addEventListener(new EventAdapter(context));
+    }
+
+    @Override
+    public void close() {
+        jda.shutdown();
+        try {
+            if (!jda.awaitShutdown(10, TimeUnit.SECONDS)) {
+                jda.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            jda.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     // notifications service
@@ -128,22 +151,26 @@ public final class Discord {
 
     @NotNull
     private JDA loadDiscordConnection(@NotNull String tokenFile) {
+        LOGGER.info("Loading discord connection...");
+        var connection = JDABuilder.createLight(readFile(tokenFile).strip(),
+                        GatewayIntent.GUILD_MESSAGES,
+                        GatewayIntent.GUILD_MEMBERS,
+                        GatewayIntent.GUILD_MODERATION,
+                        GatewayIntent.DIRECT_MESSAGES)
+                .setActivity(Activity.watching("prices"))
+                .setCompression(Compression.ZLIB)
+                .setAutoReconnect(true)
+                .setRequestTimeoutRetry(true)
+                .build();
         try {
-            LOGGER.info("Loading discord connection...");
-            return JDABuilder.createLight(readFile(tokenFile), // read the file here to avoid keeping the discord token in memory
-                            GatewayIntent.GUILD_MESSAGES,
-                            GatewayIntent.GUILD_MEMBERS, // for user retrieval (migrate command)
-                            GatewayIntent.DIRECT_MESSAGES)
-                    .setActivity(Activity.watching("prices"))
-                    .setCompression(Compression.ZLIB)
-                    .setAutoReconnect(true)
-                    .setRequestTimeoutRetry(true)
-                    .build()
-                    .awaitReady();
+            return connection.awaitReady();
         } catch (InterruptedException e) {
-            LOGGER.error("Unable to establish discord connection", e);
+            connection.shutdownNow();
             Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
+            throw new IllegalStateException("Unable to establish Discord connection", e);
+        } catch (RuntimeException | Error failure) {
+            connection.shutdownNow();
+            throw failure;
         }
     }
 
@@ -164,14 +191,23 @@ public final class Discord {
     }
 
     public static Optional<TextChannel> spotBotChannel(@Nullable Guild guild, @NotNull String spotBotChannel) {
-        return null != guild ? guild.getTextChannelsByName(spotBotChannel, false)
-                .stream().findFirst() : Optional.empty();
+        if (null == guild) {
+            return Optional.empty();
+        }
+        var id = asChannel(DISCORD, spotBotChannel);
+        return id.isPresent() ? id.map(guild::getTextChannelById) :
+                guild.getTextChannelsByName(spotBotChannel, false).stream().findFirst();
     }
 
-    public static Optional<Role> spotBotRole(@Nullable Guild guild, @NotNull String spotBotRole) {
-        return null != guild ? guild.getRolesByName(spotBotRole, false).stream()
-                .filter(not(Role::isManaged))
-                .max(comparing(Role::getPositionRaw)) : Optional.empty();
+    public static Optional<Role> spotBotRole(@Nullable Guild guild, @Nullable String spotBotRole) {
+        if (null == guild || null == spotBotRole) {
+            return Optional.empty();
+        }
+        var id = asRole(DISCORD, spotBotRole);
+        var roles = id.isPresent() ? id.map(guild::getRoleById).stream() :
+                guild.getRolesByName(spotBotRole, false).stream();
+        return roles.filter(role -> !role.isManaged() && !role.isPublicRole())
+                .max(comparing(Role::getPositionRaw));
     }
 
     @NotNull

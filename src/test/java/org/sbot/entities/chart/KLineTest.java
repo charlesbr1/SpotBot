@@ -229,8 +229,8 @@ public class KLineTest {
         assertNotNull(datedClose);
         assertEquals(123L, datedClose.dateTime());
         assertNotNull(datedClose.price());
-        assertEquals(312L, datedClose.price().value());
-        assertEquals((byte) 7, datedClose.price().scale());
+        assertEquals(312L, datedClose.price().mantissa());
+        assertEquals((byte) 7, datedClose.price().exp());
     }
 
     @Test
@@ -240,8 +240,8 @@ public class KLineTest {
         kline.openScale((byte) 7);
         var open = MutableDecimal.empty();
         kline.getOpen(open);
-        assertEquals(312L, open.value());
-        assertEquals((byte) 7, open.scale());
+        assertEquals(312L, open.mantissa());
+        assertEquals((byte) 7, open.exp());
     }
 
     @Test
@@ -251,8 +251,8 @@ public class KLineTest {
         kline.closeScale((byte) 7);
         var close = MutableDecimal.empty();
         kline.getClose(close);
-        assertEquals(312L, close.value());
-        assertEquals((byte) 7, close.scale());
+        assertEquals(312L, close.mantissa());
+        assertEquals((byte) 7, close.exp());
     }
 
     @Test
@@ -262,8 +262,8 @@ public class KLineTest {
         kline.highScale((byte) 7);
         var high = MutableDecimal.empty();
         kline.getHigh(high);
-        assertEquals(312L, high.value());
-        assertEquals((byte) 7, high.scale());
+        assertEquals(312L, high.mantissa());
+        assertEquals((byte) 7, high.exp());
     }
 
     @Test
@@ -273,8 +273,8 @@ public class KLineTest {
         kline.lowScale((byte) 7);
         var low = MutableDecimal.empty();
         kline.getLow(low);
-        assertEquals(312L, low.value());
-        assertEquals((byte) 7, low.scale());
+        assertEquals(312L, low.mantissa());
+        assertEquals((byte) 7, low.exp());
     }
 
     @Test

@@ -5,19 +5,22 @@ import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.sbot.services.context.Context;
 import org.sbot.services.context.Context.Parameters;
+import org.sbot.services.dao.sql.LegacySqliteImport;
 import org.sbot.services.dao.sql.jdbi.JDBIRepository;
 import org.sbot.services.discord.Discord;
 import org.sbot.utils.PropertiesReader;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.stream.Stream;
@@ -36,7 +39,7 @@ import static org.sbot.utils.PropertiesReader.loadProperties;
 
 public class SpotBot {
 
-    static final String VERSION = "1.0";
+    static final String VERSION = "1.1";
 
     private static final Logger LOGGER = LogManager.getLogger(SpotBot.class);
 
@@ -50,7 +53,8 @@ public class SpotBot {
     private static final int DEFAULT_CHECK_PERIOD_MINUTES = 15;
     private static final int DEFAULT_HOURLY_SYNC_DELTA_MINUTES = 3;
 
-    private static final int EXIT_APP_KILLED = 0;
+    private static final DateTimeFormatter SCHEDULE_FORMAT = DateTimeFormatter.ofPattern("HH'h'mm");
+    private static final String MIGRATE_SQLITE = "--migrate-sqlite";
     private static final int EXIT_BAD_PARAMETERS = 1;
     private static final int EXIT_APP_ERROR = 2;
 
@@ -72,43 +76,104 @@ public class SpotBot {
     }
 
     public static void main(String[] args) {
-
+        if (args.length > 0 && MIGRATE_SQLITE.equals(args[0])) {
+            int status = migrateSqlite(args);
+            if (status != 0) {
+                System.exit(status);
+            }
+            return;
+        }
         var parameters = appParameters(args);
+        LOGGER.info("Starting SpotBot v{} with {} storage",
+                VERSION, null == parameters.databaseUrl() ? "in-memory" : "HSQLDB");
 
-        LOGGER.info("Starting SpotBot v{} with {} storage, parameters : {}",
-                VERSION, null == parameters.databaseUrl() ? "in memory" : "SQLite", parameters);
-
-        int exitStatus = EXIT_APP_KILLED;
-
+        int exitStatus = 0;
         try {
-            LOGGER.info("Loading Context...");
-            var repository = Optional.ofNullable(parameters.databaseUrl()).map(JDBIRepository::new).orElse(null);
-            Context context = Context.of(Clock.systemUTC(), parameters, repository, ctx -> new Discord(ctx, SPOTBOT_COMMANDS, SPOTBOT_INTERACTIONS));
-            spotBotThread(context).run();
-            LOGGER.info("Application shutdown");
-        } catch (Throwable t) {
-            LOGGER.error("Application error", t);
+            run(parameters);
+        } catch (Exception e) {
+            LOGGER.error("Application error", e);
             exitStatus = EXIT_APP_ERROR;
         } finally {
-            LogManager.shutdown(); // flush the logs
+            LogManager.shutdown();
+        }
+        if (exitStatus != 0) {
             System.exit(exitStatus);
+        }
+    }
+
+    private static int migrateSqlite(String[] args) {
+        if (args.length != 3) {
+            System.err.println("Usage: " + MIGRATE_SQLITE + " SQLITE_FILE NEW_HSQLDB_PREFIX");
+            return EXIT_BAD_PARAMETERS;
+        }
+        try {
+            var counts = LegacySqliteImport.migrate(Path.of(args[1]), Path.of(args[2]));
+            System.out.printf("Imported %d user settings, %d server settings, %d alerts, %d candle checkpoints and %d notifications.%n",
+                    counts.users(), counts.servers(), counts.alerts(), counts.checkpoints(), counts.notifications());
+            return 0;
+        } catch (IOException | SQLException | IllegalArgumentException e) {
+            System.err.println("SQLite migration failed: " + e.getMessage());
+            return EXIT_APP_ERROR;
+        }
+    }
+
+    private static void run(Parameters parameters) {
+        Thread mainThread = Thread.currentThread();
+        Thread shutdown = new Thread(() -> {
+            mainThread.interrupt();
+            try {
+                mainThread.join(TimeUnit.SECONDS.toMillis(30));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "SpotBot shutdown");
+        Runtime.getRuntime().addShutdownHook(shutdown);
+        try (var repository = parameters.databaseUrl() == null ? null : new JDBIRepository(parameters.databaseUrl())) {
+            Context context = Context.of(Clock.systemUTC(), parameters, repository,
+                    ctx -> new Discord(ctx, SPOTBOT_COMMANDS, SPOTBOT_INTERACTIONS));
+            try (var discord = context.discord();
+                 var notifications = context.notificationService();
+                 var streaming = context.streamingService()) {
+                discord.startListening(context);
+                notifications.start();
+                spotBotThread(context).run();
+                // The interrupt stops scheduling. Cleanup still needs to wait for I/O to finish.
+                Thread.interrupted();
+            }
+        } finally {
+            if (!shutdown.isAlive()) {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(shutdown);
+                } catch (IllegalStateException ignored) {
+                    // The JVM started shutting down before the hook could be removed.
+                }
+            }
         }
     }
 
     @NotNull
     public static Runnable spotBotThread(@NotNull Context context) {
         requireNonNull(context);
-        return (() -> {
-            LOGGER.info("Entering infinite loop to check prices and send alerts. Scheduling plan (UTC time) : {}",
-                    schedulingPlan(nowUtc(context.clock()), context.parameters().checkPeriodMin(), context.parameters().hourlySyncDeltaMin()));
+        return () -> {
+            var parameters = context.parameters();
+            int period = parameters.checkPeriodMin();
+            int hourlyDelta = parameters.hourlySyncDeltaMin();
+            LOGGER.info("Alert check schedule (UTC): {}", schedulingPlan(nowUtc(context.clock()), period, hourlyDelta));
 
-            while(!Thread.currentThread().isInterrupted()) {
-                LOGGER.info("SpotBot thread [{}] now checking alerts...", Thread.currentThread().getName());
-                long sleepingMinutes = checkAlerts(context);
-                LOGGER.info("SpotBot thread [{}] now sleeping for {} minutes...", Thread.currentThread().getName(), sleepingMinutes);
-                LockSupport.parkNanos(Duration.ofMinutes(sleepingMinutes).toNanos());
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    context.alertsWatcher().checkAlerts();
+                } catch (RuntimeException e) {
+                    LOGGER.error("Alert check failed; will retry on schedule", e);
+                }
+                long remaining = nextCheckDelayNanos(nowUtc(context.clock()), period, hourlyDelta);
+                long deadline = System.nanoTime() + remaining;
+                while (remaining > 0 && !Thread.currentThread().isInterrupted()) {
+                    LockSupport.parkNanos(remaining);
+                    remaining = deadline - System.nanoTime();
+                }
             }
-        });
+        };
     }
 
     static long checkAlerts(@NotNull Context context) {
@@ -162,11 +227,12 @@ public class SpotBot {
     static String help(boolean header) {
         var help = header ? "SpotBot v" + VERSION + '\n' : "";
         help += "command line arguments (override spotbot.properties) :\n";
-        help += "\t-memory" + " : use internal memory storage (data will be loose on shutdown)\n";
-        help += "\t-" + DATABASE_URL_PROPERTY + " 'url' : use database url (SQLite)\n";
+        help += "\t-memory" + " : use internal memory storage (data is lost on shutdown)\n";
+        help += "\t-" + DATABASE_URL_PROPERTY + " 'url' : use HSQLDB JDBC URL\n";
         help += "\t-" + DISCORD_BOT_TOKEN_FILE_PROPERTY + " 'file path' : use discord token file path\n";
         help += "\t-" + ALERTS_CHECK_PERIOD_MINUTES_PROPERTY + " 'positive number' : set the period between two check of the alerts (minutes, " + MAX_CHECK_PERIOD + " max)\n";
-        help += "\t-" + ALERTS_HOURLY_SYNC_DELTA_MINUTES_PROPERTY + " 'positive number' : set the hourly sync delta for checks (minutes, " + MAX_HOURLY_SYNC_DELTA + " max, must be <= " + ALERTS_CHECK_PERIOD_MINUTES_PROPERTY + ")";
+        help += "\t-" + ALERTS_HOURLY_SYNC_DELTA_MINUTES_PROPERTY + " 'positive number' : set the hourly sync delta for checks (minutes, " + MAX_HOURLY_SYNC_DELTA + " max, must be <= " + ALERTS_CHECK_PERIOD_MINUTES_PROPERTY + ")\n";
+        help += "\t" + MIGRATE_SQLITE + " SQLITE_FILE NEW_HSQLDB_PREFIX : import a legacy SQLite database offline";
         return help;
     }
 
@@ -175,23 +241,29 @@ public class SpotBot {
         ZonedDateTime[] date = {now};
         StringBuilder plan = new StringBuilder("First hour : now");
         IntConsumer fillHours = hour -> {
-            while(hour == (date[0] = date[0].plusMinutes(minutesUntilNextCheck(date[0], checkPeriodMin, hourlySyncDeltaMin))).getHour())
-                plan.append(", ").append(date[0].format(DateTimeFormatter.ofPattern("HH'h'mm")));
+            while(hour == (date[0] = date[0].plusNanos(nextCheckDelayNanos(date[0], checkPeriodMin, hourlySyncDeltaMin))).getHour())
+                plan.append(", ").append(date[0].format(SCHEDULE_FORMAT));
         };
         fillHours.accept(now.getHour());
-        plan.append(". Following hour : ").append(date[0].format(DateTimeFormatter.ofPattern("HH'h'mm")));
+        plan.append(". Following hour : ").append(date[0].format(SCHEDULE_FORMAT));
         fillHours.accept(date[0].getHour());
         return plan;
     }
 
     static long minutesUntilNextCheck(@NotNull ZonedDateTime now, int checkPeriodMin, int hourlySyncDeltaMin) {
-        long hourlyDelta = ChronoUnit.SECONDS.between(now, now.truncatedTo(HOURS).plusMinutes(requirePositive(hourlySyncDeltaMin)));
-        if(hourlyDelta > 0) { // beginning of a new hour, wait until hourlySyncDeltaMin
-            return Math.ceilDiv(hourlyDelta, 60);
+        return Math.ceilDiv(nextCheckDelayNanos(now, checkPeriodMin, hourlySyncDeltaMin), TimeUnit.MINUTES.toNanos(1));
+    }
+
+    static long nextCheckDelayNanos(@NotNull ZonedDateTime now, int checkPeriodMin, int hourlySyncDeltaMin) {
+        ZonedDateTime hour = now.truncatedTo(HOURS);
+        int delta = requirePositive(hourlySyncDeltaMin);
+        ZonedDateTime hourlyCheck = hour.plusMinutes(delta);
+        if (now.isBefore(hourlyCheck)) {
+            return Duration.between(now, hourlyCheck).toNanos();
         }
-        ZonedDateTime startOfNextHour = now.truncatedTo(HOURS).plusHours(1L);
-        return now.plusMinutes(requireStrictlyPositive(checkPeriodMin)).isBefore(startOfNextHour) ?
-                ChronoUnit.MINUTES.between(now, now.plusMinutes(checkPeriodMin)) :
-                ChronoUnit.MINUTES.between(now, startOfNextHour.plusMinutes(hourlySyncDeltaMin));
+        ZonedDateTime periodicCheck = now.plusMinutes(requireStrictlyPositive(checkPeriodMin));
+        ZonedDateTime nextHour = hour.plusHours(1);
+        ZonedDateTime nextCheck = periodicCheck.isBefore(nextHour) ? periodicCheck : nextHour.plusMinutes(delta);
+        return Duration.between(now, nextCheck).toNanos();
     }
 }

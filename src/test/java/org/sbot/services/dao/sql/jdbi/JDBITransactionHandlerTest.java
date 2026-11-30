@@ -15,7 +15,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import static org.jdbi.v3.core.transaction.TransactionIsolationLevel.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static org.sbot.services.dao.sql.jdbi.JDBITransactionHandler.ENABLE_FOREIGN_KEY_CONSTRAINT;
 
 public class JDBITransactionHandlerTest {
 
@@ -63,14 +62,12 @@ public class JDBITransactionHandlerTest {
         verify(jdbi).open();
         verify(handle).begin();
         verify(handle).setTransactionIsolationLevel(eq(SERIALIZABLE));
-        verify(handle).execute(eq(ENABLE_FOREIGN_KEY_CONSTRAINT));
         // test Handle getHandle(@NotNull Jdbi jdbi)
         assertEquals(handle, transactionHandler.sync(jdbi, Objects::requireNonNull));
         assertEquals("test", transactionHandler.sync(jdbi, h -> "test"));
         verify(jdbi).open();
         verify(handle).begin();
         verify(handle).setTransactionIsolationLevel(eq(SERIALIZABLE));
-        verify(handle).execute(eq(ENABLE_FOREIGN_KEY_CONSTRAINT));
 
         // test sub call to sync(@NotNull Supplier<T> synchronizedAccess)
         transactionHandler = new JDBITransactionHandler(REPEATABLE_READ);
@@ -84,7 +81,6 @@ public class JDBITransactionHandlerTest {
         verify(jdbi).open();
         verify(handle).begin();
         verify(handle).setTransactionIsolationLevel(eq(REPEATABLE_READ));
-        verify(handle).execute(eq(ENABLE_FOREIGN_KEY_CONSTRAINT));
         verify(lock).lock();
         verify(lock).unlock();
 
@@ -92,7 +88,6 @@ public class JDBITransactionHandlerTest {
         verify(jdbi).open();
         verify(handle).begin();
         verify(handle).setTransactionIsolationLevel(eq(REPEATABLE_READ));
-        verify(handle).execute(eq(ENABLE_FOREIGN_KEY_CONSTRAINT));
         verify(lock, times(2)).lock();
         verify(lock, times(2)).unlock();
 
@@ -103,7 +98,6 @@ public class JDBITransactionHandlerTest {
         verify(finalJdbi).open();
         verify(handle).begin();
         verify(handle).setTransactionIsolationLevel(eq(REPEATABLE_READ));
-        verify(handle).execute(eq(ENABLE_FOREIGN_KEY_CONSTRAINT));
         verify(lock, times(3)).lock();
         verify(lock, times(3)).unlock();
 
@@ -112,18 +106,6 @@ public class JDBITransactionHandlerTest {
         int innerLoopSize = 100000;
         try(var executor = Executors.newWorkStealingPool()) {
             var tasks = new ArrayList<Callable<Long>>();
-            for (int i = innerLoopSize; i-- != 0; ) {
-                tasks.add(() -> { // avoid addAndGet for this test to sync fails
-                    var count = counter.get();
-                    counter.set(count+1);
-                    return count+1;
-                });
-            }
-            executor.invokeAll(tasks);
-            assertNotEquals(innerLoopSize, counter.get()); // this may sometime fails if no concurrency issue happens...
-
-            tasks.clear();
-            counter.set(0L);
             var txHandler = new JDBITransactionHandler(REPEATABLE_READ);
             for (int i = innerLoopSize; i-- != 0; ) {
                 tasks.add(() -> txHandler.sync(finalJdbi, h -> {

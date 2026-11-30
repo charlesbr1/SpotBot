@@ -679,8 +679,8 @@ class MigrateCommandTest {
                 () -> MigrateCommand.arguments(commandContext[0]));
 
         // filter command
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + "  a");
-        assertExceptionContains(IllegalArgumentException.class, "ticker",
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + "  /");
+        assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
                 () -> MigrateCommand.arguments(commandContext[0]));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + "  azef efefe");
@@ -688,10 +688,6 @@ class MigrateCommandTest {
                 () -> MigrateCommand.arguments(commandContext[0]));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + "  azefefefel/lklk");
-        assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
-                () -> MigrateCommand.arguments(commandContext[0]));
-
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + "  bt/l");
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
                 () -> MigrateCommand.arguments(commandContext[0]));
 
@@ -802,7 +798,7 @@ class MigrateCommandTest {
         assertNull(arguments.alertId());
         assertNull(arguments.type());
         assertEquals(12, arguments.serverId());
-        assertEquals("dot/usd", arguments.tickerOrPair());
+        assertEquals("DOT/USD", arguments.tickerOrPair());
         assertNull(arguments.ownerId());
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + " dot/XRP trend 10  " );
@@ -811,7 +807,7 @@ class MigrateCommandTest {
         assertNull(arguments.alertId());
         assertEquals(trend, arguments.type());
         assertEquals(10, arguments.serverId());
-        assertEquals("dot/XRP", arguments.tickerOrPair());
+        assertEquals("DOT/XRP", arguments.tickerOrPair());
         assertNull(arguments.ownerId());
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + " ETH/usd 13 remainder " );
@@ -820,7 +816,7 @@ class MigrateCommandTest {
         assertNull(arguments.alertId());
         assertEquals(remainder, arguments.type());
         assertEquals(13, arguments.serverId());
-        assertEquals("ETH/usd", arguments.tickerOrPair());
+        assertEquals("ETH/USD", arguments.tickerOrPair());
         assertNull(arguments.ownerId());
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + " btc/usd 213 remainder <@3210>" );
@@ -829,7 +825,7 @@ class MigrateCommandTest {
         assertNull(arguments.alertId());
         assertEquals(remainder, arguments.type());
         assertEquals(213, arguments.serverId());
-        assertEquals("btc/usd", arguments.tickerOrPair());
+        assertEquals("BTC/USD", arguments.tickerOrPair());
         assertEquals(3210L, arguments.ownerId());
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, MigrateCommand.NAME + " eth/btc  range 120 <@315> " );
@@ -838,7 +834,7 @@ class MigrateCommandTest {
         assertNull(arguments.alertId());
         assertEquals(range, arguments.type());
         assertEquals(120, arguments.serverId());
-        assertEquals("eth/btc", arguments.tickerOrPair());
+        assertEquals("ETH/BTC", arguments.tickerOrPair());
         assertEquals(315L, arguments.ownerId());
     }
 

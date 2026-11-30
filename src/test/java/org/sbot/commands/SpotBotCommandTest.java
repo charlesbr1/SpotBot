@@ -42,7 +42,7 @@ class SpotBotCommandTest {
         when(messageReceivedEvent.getMessage()).thenReturn(mock());
         User user = mock();
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
         Context context = mock(Context.class);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         Services services = mock();
@@ -82,8 +82,8 @@ class SpotBotCommandTest {
         var longTimezone = "America/Argentina/ComodRivadavia";
         var locale = "pt-BR";
         var longSettings = "0".repeat(SETTINGS_MAX_LENGTH);
-        settings = new Settings(UserSettings.ofDiscordUser(123L, Locale.forLanguageTag(locale), ZoneId.of(longTimezone), now),
-                ServerSettings.ofDiscordServer(123L, ZoneId.of(longTimezone), longSettings, longSettings, longSettings, now));
+        settings = new Settings(UserSettings.ofDiscordUser(123L, Locale.forLanguageTag(locale), ZoneId.of(longTimezone), now.toInstant().toEpochMilli()),
+                ServerSettings.ofDiscordServer(123L, ZoneId.of(longTimezone), longSettings, longSettings, longSettings, now.toInstant().toEpochMilli()));
 
         commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, SpotBotCommand.NAME + "  " + CHOICE_DOC));
         doNothing().when(commandContext).reply(anyList(), anyInt());

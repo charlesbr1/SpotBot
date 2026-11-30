@@ -6,6 +6,7 @@ import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
+import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback;
 import net.dv8tion.jda.api.interactions.modals.Modal;
 import net.dv8tion.jda.api.utils.messages.MessageEditBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageEditData;
@@ -17,10 +18,9 @@ import org.sbot.commands.reader.ArgumentReader;
 import org.sbot.commands.reader.SlashArgumentReader;
 import org.sbot.commands.reader.StringArgumentReader;
 import org.sbot.entities.Message;
+import org.sbot.entities.alerts.ClientType;
 import org.sbot.entities.settings.ServerSettings;
 import org.sbot.entities.settings.Settings;
-import org.sbot.entities.alerts.ClientType;
-import org.sbot.exchanges.Exchanges;
 import org.sbot.services.context.Context;
 import org.sbot.services.discord.Discord;
 
@@ -171,7 +171,7 @@ public abstract class CommandContext implements Context {
             @Override
             public void reply(@NotNull List<Message> messages, int ttlSeconds) {
                 reply(messages, modal -> event.replyModal(modal).queue(),
-                        msg -> Discord.replyMessages(messages, event.getHook().setEphemeral(true), ttlSeconds),
+                        msg -> replyToDiscord(event, msg, ttlSeconds),
                         editMapper -> event.getHook().retrieveOriginal()
                                 .queue(message -> message.editMessage(editMapper.apply(MessageEditBuilder.fromMessage(message))).queue(),
                                         err -> LOGGER.error("Failed to retrieve original message on slash interaction", err)));
@@ -184,7 +184,7 @@ public abstract class CommandContext implements Context {
             @Override
             public void reply(@NotNull List<Message> messages, int ttlSeconds) {
                 reply(messages, modal -> event.replyModal(modal).queue(),
-                        msg -> Discord.replyMessages(messages, event.getHook().setEphemeral(true), ttlSeconds),
+                        msg -> replyToDiscord(event, msg, ttlSeconds),
                         editMapper -> event.editMessage(editMapper.apply(MessageEditBuilder.fromMessage(event.getMessage()))).queue());
             }
         };
@@ -196,11 +196,21 @@ public abstract class CommandContext implements Context {
             @Override
             public void reply(@NotNull List<Message> messages, int ttlSeconds) {
                 reply(messages, modal -> { throw new UnsupportedOperationException("No modal on modal command reply"); },
-                        msg -> Discord.replyMessages(messages, event.getHook().setEphemeral(true), ttlSeconds),
+                        msg -> replyToDiscord(event, msg, ttlSeconds),
                         null == event.getMessage() ? editMapper -> { throw new UnsupportedOperationException("This modal have no message"); } :
                                 editMapper -> event.editMessage(editMapper.apply(MessageEditBuilder.fromMessage(event.getMessage()))).queue());
             }
         };
+    }
+
+    private static void replyToDiscord(@NotNull IReplyCallback event, @NotNull List<Message> messages,
+                                       int ttlSeconds) {
+        if (event.isAcknowledged()) {
+            Discord.replyMessages(messages, event.getHook().setEphemeral(true), ttlSeconds);
+        } else {
+            event.deferReply(true).queue(hook -> Discord.replyMessages(messages, hook.setEphemeral(true), ttlSeconds),
+                    failure -> LOGGER.warn("Unable to acknowledge Discord interaction", failure));
+        }
     }
 
     public final CommandContext withArgumentsAndReplyMapper(@NotNull String arguments, @NotNull UnaryOperator<List<Message>> replyMapper) {
@@ -241,12 +251,6 @@ public abstract class CommandContext implements Context {
     @Override
     public final Services services() {
         return context.services();
-    }
-
-    @NotNull
-    @Override
-    public final Exchanges exchanges() {
-        return context.exchanges();
     }
 
     @NotNull

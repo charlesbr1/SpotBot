@@ -9,7 +9,6 @@ import org.sbot.services.dao.AlertsDao.SelectionFilter;
 import org.sbot.services.dao.ServerSettingsDao;
 
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,6 +16,7 @@ import java.util.function.BiFunction;
 
 import static java.util.Objects.requireNonNull;
 import static org.sbot.entities.settings.UserSettings.NO_ID;
+import static org.sbot.utils.ArgumentValidator.requireEpoch;
 
 public class ServerSettingsMemory implements ServerSettingsDao {
 
@@ -91,19 +91,19 @@ public class ServerSettingsMemory implements ServerSettingsDao {
     }
 
     @Override
-    public void updateLastAccess(@NotNull ClientType clientType, long serverId, @NotNull ZonedDateTime lastAccess) {
+    public void updateLastAccess(@NotNull ClientType clientType, long serverId, long lastAccess) {
         LOGGER.debug("updateLastAccess {} {} {}", clientType, serverId, lastAccess);
-        requireNonNull(lastAccess);
+        requireEpoch(lastAccess);
         updateServerSettings(serverId, clientType, (id, settings) -> settings.withLastAccess(lastAccess));
     }
 
     @Override
-    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, @NotNull ZonedDateTime expirationDate) {
+    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, long expirationDate) {
         LOGGER.debug("deleteHavingLastAccessBeforeAndNotInAlerts {} {}", clientType, expirationDate);
         requireNonNull(clientType);
-        requireNonNull(expirationDate);
+        requireEpoch(expirationDate);
         var toDelete = discordServerSettings.values().stream()
-                .filter(settings -> settings.lastAccess().isBefore(expirationDate) &&
+                .filter(settings -> settings.lastAccess() < expirationDate &&
                 alerts.getAlertsStream(SelectionFilter.ofServer(clientType, switch (clientType) {
                             case DISCORD -> settings.discordServerId();
                         }, null)).findFirst().isEmpty()).toList();

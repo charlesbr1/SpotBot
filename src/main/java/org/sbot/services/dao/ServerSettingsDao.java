@@ -5,7 +5,6 @@ import org.sbot.entities.settings.ServerSettings;
 import org.sbot.entities.alerts.ClientType;
 
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.Optional;
 
 public interface ServerSettingsDao {
@@ -20,7 +19,7 @@ public interface ServerSettingsDao {
     void updateServerSpotBotRole(@NotNull ClientType clientType, long serverId, @NotNull String spotBotRole);
     void updateServerSpotBotAdminRole(@NotNull ClientType clientType, long serverId, @NotNull String spotBotAdminRole);
 
-    void updateLastAccess(@NotNull ClientType clientType, long serverId, @NotNull ZonedDateTime lastAccess);
+    void updateLastAccess(@NotNull ClientType clientType, long serverId, long lastAccess);
 
-    long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, @NotNull ZonedDateTime expirationDate);
+    long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, long expirationDate);
 }

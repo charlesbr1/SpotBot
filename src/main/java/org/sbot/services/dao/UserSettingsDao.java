@@ -37,7 +37,7 @@ public interface UserSettingsDao {
 
     void updateUserTimezone(@NotNull ClientType clientType, long userId, @NotNull ZoneId timezone);
 
-    void updateLastAccess(@NotNull ClientType clientType, long userId, @NotNull ZonedDateTime lastAccess);
+    void updateLastAccess(@NotNull ClientType clientType, long userId, long lastAccess);
 
-    long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, @NotNull ZonedDateTime expirationDate);
+    long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, long expirationDate);
 }

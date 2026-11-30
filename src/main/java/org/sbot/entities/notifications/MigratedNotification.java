@@ -7,7 +7,6 @@ import org.sbot.entities.Message;
 import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.alerts.ClientType;
 
-import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -50,15 +49,15 @@ public final class MigratedNotification extends Notification {
         SERVER_LEAVED, LEAVED, BANNED, ADMIN
     }
 
-    private MigratedNotification(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
+    private MigratedNotification(long id, long creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
         super(id, creationDate, status, MIGRATED, recipientType, recipientId, locale, fields);
     }
 
-    public MigratedNotification(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull String fields) {
+    public MigratedNotification(long id, long creationDate, @NotNull NotificationStatus status, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull String fields) {
         this(id, creationDate, status, recipientType, recipientId, locale, fieldsOf(fields, Field.values(), false));
     }
 
-    public static MigratedNotification of(@NotNull ClientType clientType, @NotNull ZonedDateTime now, @NotNull Locale locale, long userId, @Nullable Long alertId, @Nullable Alert.Type type, @NotNull String tickerOrPair, @NotNull String fromServer, @Nullable String toServer, @NotNull Reason reason, long nbMigrated) {
+    public static MigratedNotification of(@NotNull ClientType clientType, long now, @NotNull Locale locale, long userId, @Nullable Long alertId, @Nullable Alert.Type type, @NotNull String tickerOrPair, @NotNull String fromServer, @Nullable String toServer, @NotNull Reason reason, long nbMigrated) {
         Map<FieldParser, Object> fields = new HashMap<>();
         if(null != alertId) {
             fields.put(ALERT_ID, alertId);
@@ -81,7 +80,7 @@ public final class MigratedNotification extends Notification {
 
     @Override
     @NotNull
-    protected MigratedNotification build(long id, @NotNull ZonedDateTime creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
+    protected MigratedNotification build(long id, long creationDate, @NotNull NotificationStatus status, @NotNull NotificationType type, @NotNull RecipientType recipientType, @NotNull String recipientId, @NotNull Locale locale, @NotNull Map<FieldParser, Object> fields) {
         return new MigratedNotification(id, creationDate, status, recipientType, recipientId, locale, fields);
     }
 

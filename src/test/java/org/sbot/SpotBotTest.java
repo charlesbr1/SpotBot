@@ -5,16 +5,16 @@ import org.sbot.services.AlertsWatcher;
 import org.sbot.services.context.Context;
 import org.sbot.services.context.Context.Parameters;
 import org.sbot.utils.Dates;
-import org.sbot.utils.DatesTest;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 import static java.time.temporal.ChronoUnit.HOURS;
@@ -29,7 +29,7 @@ import static org.sbot.utils.Dates.UTC;
 class SpotBotTest {
 
     @Test
-    void spotBotThread() {
+    void spotBotThread() throws InterruptedException {
         assertThrows(NullPointerException.class, () -> SpotBot.spotBotThread(null));
         Context context = mock();
         AlertsWatcher alertsWatcher = mock();
@@ -43,23 +43,25 @@ class SpotBotTest {
         when(parameters.hourlySyncDeltaMin()).thenReturn(MAX_HOURLY_SYNC_DELTA);
         assertEquals(15, SpotBot.minutesUntilNextCheck(date, parameters.checkPeriodMin(), parameters.hourlySyncDeltaMin()));
 
-        var lock = new ReentrantLock();
-        var check = new AtomicBoolean(false);
-        Thread thread = new Thread(() -> {
-            lock.lock();
+        var checkedAlerts = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            checkedAlerts.countDown();
+            return null;
+        }).when(alertsWatcher).checkAlerts();
+        var finishedInterrupted = new AtomicBoolean();
+        Thread thread = Thread.ofVirtual().start(() -> {
             SpotBot.spotBotThread(context).run();
-            check.set(true);
-            assertTrue(Thread.currentThread().isInterrupted());
-            lock.unlock();
-        }, "test");
-        thread.start();
-        Thread.yield();
-        LockSupport.parkNanos(500_000_000); // wait 500 ms to give more opportunities for thread to execute...
-        Thread.yield();
-        thread.interrupt();
-        lock.lock();
-        assertTrue(check.get());
-        verify(alertsWatcher).checkAlerts(); // this may sometime fails, perfectible test...
+            finishedInterrupted.set(Thread.currentThread().isInterrupted());
+        });
+        try {
+            assertTrue(checkedAlerts.await(5, TimeUnit.SECONDS));
+        } finally {
+            thread.interrupt();
+            thread.join(TimeUnit.SECONDS.toMillis(5));
+        }
+        assertFalse(thread.isAlive());
+        assertTrue(finishedInterrupted.get());
+        verify(alertsWatcher).checkAlerts();
     }
 
     @Test
@@ -283,11 +285,20 @@ class SpotBotTest {
     }
 
     @Test
+    void doesNotPollEarlyWhenAnHourlyCheckIsLessThanOneMinuteAway() {
+        var now = ZonedDateTime.parse("2024-01-01T10:59:59.900Z");
+        assertEquals(Duration.ofMillis(100).toNanos(), SpotBot.nextCheckDelayNanos(now, 15, 0));
+        assertEquals(1L, SpotBot.minutesUntilNextCheck(now, 15, 0));
+        assertEquals(Duration.ofSeconds(180).plusMillis(100).toNanos(), SpotBot.nextCheckDelayNanos(now, 15, 3));
+        assertEquals(Duration.ofMillis(100).toNanos(), SpotBot.nextCheckDelayNanos(now.plusMinutes(3), 15, 3));
+    }
+
+    @Test
     void minutesUntilNextCheck() {
         assertThrows(NullPointerException.class, () -> SpotBot.minutesUntilNextCheck(null, 1, 1));
 
         //new hour, wait until hourlySyncDeltaMin
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(HOURS);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(HOURS);
         assertEquals(0, now.getMinute());
         assertEquals(1, SpotBot.minutesUntilNextCheck(now, 1, 1));
         assertEquals(1, SpotBot.minutesUntilNextCheck(now, 10, 1));
