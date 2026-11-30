@@ -2,11 +2,13 @@
 
 [English](README.md) · Français
 
-SpotBot surveille les cours du marché au comptant de Binance. Il envoie une alerte sur Discord quand le cours d’une paire entre dans une fourchette de prix ou franchit une ligne de tendance. Il peut aussi envoyer des rappels programmés. Utilisez-le dans le salon prévu à cet effet sur votre serveur ou en message privé.
+SpotBot surveille les cours des marchés au comptant. Il envoie une alerte sur Discord quand le cours d’une paire entre dans une fourchette de prix ou franchit une ligne de tendance. Il peut aussi envoyer des rappels programmés. Utilisez-le dans le salon prévu à cet effet sur votre serveur ou en message privé.
 
 [Exemples de commandes](#exemples-de-commandes) · [Installation](#installation) · [Administration et migration](#administration-et-migration) · [Compiler et tester](#compiler-et-tester)
 
 ## Exemples de commandes
+
+Les exemples utilisent Binance. Lancez `/list selection:exchanges` pour voir les plateformes et les paires disponibles dans votre installation. Choisissez ensuite la plateforme dans `/quote`, `/range` ou `/trend create`.
 
 Dans Discord, sélectionnez une commande slash, puis renseignez les champs indiqués. Remplacez les identifiants d’exemple par ceux que SpotBot vous donne à la création de vos alertes. Pour afficher le guide rapide dans Discord, utilisez `/spotbot selection:examples`.
 
@@ -83,7 +85,7 @@ SpotBot utilise votre préférence de langue pour le guide Discord, la liste des
 3. Vérifiez `spotbot.properties`. Par défaut, les alertes, les paramètres et les notifications en attente sont conservés dans une base HSQLDB embarquée, sous `db/`.
 4. Depuis ce dossier, exécutez `bin/SBOT` sous macOS ou Linux, ou `bin\SBOT.bat` sous Windows.
 
-SpotBot se connecte aux données publiques de Binance sans clé d’API.
+Le connecteur Binance Spot fourni utilise les données publiques de la plateforme sans clé d’API.
 
 ### Lancer depuis les sources
 

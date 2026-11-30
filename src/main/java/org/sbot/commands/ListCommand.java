@@ -13,6 +13,7 @@ import org.sbot.commands.reader.StringArgumentReader;
 import org.sbot.entities.Message;
 import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.alerts.Alert.Type;
+import org.sbot.exchanges.Exchange;
 import org.sbot.services.dao.AlertsDao.SelectionFilter;
 import org.sbot.utils.ArgumentValidator;
 import org.sbot.utils.Dates;
@@ -26,12 +27,13 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static java.time.ZoneId.SHORT_IDS;
+import static java.util.Comparator.naturalOrder;
 import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
+import static net.dv8tion.jda.api.entities.MessageEmbed.DESCRIPTION_MAX_LENGTH;
 import static net.dv8tion.jda.api.interactions.commands.OptionType.INTEGER;
 import static net.dv8tion.jda.api.interactions.commands.OptionType.STRING;
 import static org.sbot.commands.SecurityAccess.*;
-import static org.sbot.exchanges.Exchange.BINANCE;
 import static org.sbot.exchanges.Exchange.EXCHANGES;
 import static org.sbot.utils.ArgumentValidator.*;
 
@@ -96,7 +98,7 @@ public final class ListCommand extends CommandAdapter {
                     case LIST_SETTINGS : context.reply(settings(context.locale, context.timezone), responseTtlSeconds); break; // list user settings
                     case LIST_LOCALES: context.reply(locales(), responseTtlSeconds); break; // list available timezones
                     case LIST_TIMEZONES: context.reply(timezones(), responseTtlSeconds); break; // list available timezones
-                    case LIST_EXCHANGES : context.reply(exchanges(), responseTtlSeconds); break; // list exchanges and pairs
+                    case LIST_EXCHANGES : context.reply(exchanges(context.locale), responseTtlSeconds); break; // list exchanges and pairs
                     default : context.reply(listByTickerOrPair(context, now, arguments), responseTtlSeconds);
                 }
             }
@@ -251,18 +253,38 @@ public final class ListCommand extends CommandAdapter {
                 Message.of(embedBuilder(" ", OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", zones.subList(2 * splitIndex, zones.size()))))));
     }
 
-    private static List<Message> exchanges() {
-        var pairs = new ArrayList<>(BINANCE.getPairs());
-        int splitIndex = pairs.size() / 7;
+    private static List<Message> exchanges(Locale locale) {
+        boolean french = Locale.FRENCH.getLanguage().equals(locale.getLanguage());
+        if (EXCHANGES.isEmpty()) {
+            return List.of(Message.of(embedBuilder(french ? "Plateformes disponibles" : "Available exchanges",
+                    OK_COLOR, french ? "Aucune plateforme de marché n’est disponible." : "No market exchange is available.")));
+        }
 
-        return List.of(Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, "Available exchanges :\n\n" +
-                MarkdownUtil.quoteBlock("* " + String.join("\n* ", EXCHANGES)))),
-                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(0, splitIndex))))),
-                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(splitIndex, 2 * splitIndex))))),
-                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(2 * splitIndex, 3 * splitIndex))))),
-                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(3 * splitIndex, 4 * splitIndex))))),
-                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(4 * splitIndex, 5 * splitIndex))))),
-                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(5 * splitIndex, 6 * splitIndex))))),
-                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(6 * splitIndex, pairs.size()))))));
+        var pages = new ArrayList<Message>();
+        for (String exchange : EXCHANGES) {
+            String title = (french ? "Paires sur " : "Trading pairs on ") + exchange;
+            var pairs = new ArrayList<>(Exchange.of(exchange).getPairs());
+            if (pairs.isEmpty()) {
+                pages.add(Message.of(embedBuilder(title, OK_COLOR, french ?
+                        "La liste des paires est indisponible. Réessayez dans un instant." :
+                        "The pair list is unavailable. Try again in a moment.")));
+                continue;
+            }
+
+            pairs.sort(naturalOrder());
+            var description = new StringBuilder();
+            for (String pair : pairs) {
+                if (description.length() + 2 + pair.length() > DESCRIPTION_MAX_LENGTH && !description.isEmpty()) {
+                    pages.add(Message.of(embedBuilder(title, OK_COLOR, description.toString())));
+                    description.setLength(0);
+                }
+                if (!description.isEmpty()) {
+                    description.append(", ");
+                }
+                description.append(pair);
+            }
+            pages.add(Message.of(embedBuilder(title, OK_COLOR, description.toString())));
+        }
+        return pages;
     }
 }

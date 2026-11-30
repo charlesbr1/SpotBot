@@ -13,7 +13,7 @@ Use a dot or comma for decimals, such as `0.025` or `0,025`.
 Your time zone is `{timezone}`. Use `{date-format}` in slash commands and `{text-date-format}` in text commands.
 `now+1.5` means 90 minutes from now. Change time zone and date preferences with `/update settings`.
 
-Price alerts use closed Binance candles. The configured reminder check interval is {check-period} minutes.
+Price alerts use closed candles from the selected exchange. Use `/list selection:exchanges` to see available exchanges and pairs. The configured reminder check interval is {check-period} minutes.
 
 {delivery}
 
