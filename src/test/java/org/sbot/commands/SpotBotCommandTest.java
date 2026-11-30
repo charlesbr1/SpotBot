@@ -81,7 +81,8 @@ class SpotBotCommandTest {
         var description = messages.getFirst().embeds().getFirst().build().getDescription();
         assertTrue(description.length() <= DESCRIPTION_MAX_LENGTH);
         assertTrue(description.contains("/spotbot selection:examples"));
-        assertTrue(description.contains("closed Binance candles"));
+        assertTrue(description.contains("closed candles from the selected exchange"));
+        assertTrue(description.contains("/list selection:exchanges"));
         assertTrue(description.contains("check interval is 15 minutes"));
         assertTrue(description.contains("sent to that conversation"));
         assertTrue(description.contains("selection:locale value:fr"));
@@ -165,6 +166,8 @@ class SpotBotCommandTest {
         assertEquals("Aide de SpotBot", guide.getTitle());
         assertEquals("Plage de prix et ligne de tendance", guide.getFooter().getText());
         assertTrue(guide.getDescription().contains("Créer une alerte"));
+        assertTrue(guide.getDescription().contains("bougies clôturées de la plateforme choisie"));
+        assertTrue(guide.getDescription().contains("/list selection:exchanges"));
         assertTrue(guide.getDescription().contains("Europe/Paris"));
         assertTrue(guide.getDescription().contains("fuseau horaire facultatif"));
         assertTrue(guide.getDescription().contains("message privé"));

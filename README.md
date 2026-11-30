@@ -2,11 +2,13 @@
 
 English · [Français](README.fr.md)
 
-SpotBot watches Binance Spot prices and sends Discord alerts when a trading pair enters a price range or crosses a trend line. It can also send scheduled reminders. Use it from your server’s bot channel or in a direct message.
+SpotBot watches spot-market prices and sends Discord alerts when a trading pair enters a price range or crosses a trend line. It can also send scheduled reminders. Use it from your server’s bot channel or in a direct message.
 
 [Command examples](#command-examples) · [Install](#install) · [Operate and upgrade](#operate-and-upgrade) · [Build and test](#build-and-test)
 
 ## Command examples
+
+The examples use Binance. Run `/list selection:exchanges` to see the exchanges and trading pairs available in your installation. Select the exchange in `/quote`, `/range`, or `/trend create`.
 
 Select each slash command in Discord and fill in its labeled options. Replace example alert IDs with the ID SpotBot gives you when it creates an alert. Open `/spotbot selection:examples` to read the short guide in Discord.
 
@@ -83,7 +85,7 @@ SpotBot uses your saved language preference for the Discord guide, command refer
 3. Review `spotbot.properties`. The default configuration stores alerts, settings, and pending notifications in an embedded HSQLDB database under `db/`.
 4. From that folder, run `bin/SBOT` on macOS or Linux, or `bin\SBOT.bat` on Windows.
 
-SpotBot uses Binance public market data and requires no Binance API key.
+The bundled Binance Spot connector reads public market data without an API key.
 
 ### Run from source
 

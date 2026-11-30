@@ -1,4 +1,4 @@
-Select the slash command and fill the named fields shown below.
+These examples use Binance. Run `/list selection:exchanges` to see the exchanges and pairs available to you. Select the slash command and fill the named fields shown below.
 
 **Check the latest BTC/USDT price**
 `/quote exchange:binance pair:BTC/USDT`

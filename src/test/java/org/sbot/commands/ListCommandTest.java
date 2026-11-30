@@ -2,6 +2,7 @@ package org.sbot.commands;
 
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.junit.jupiter.api.Test;
@@ -17,10 +18,15 @@ import org.sbot.services.dao.AlertsDao.SelectionFilter;
 import org.sbot.services.discord.Discord;
 
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 import static net.dv8tion.jda.api.Permission.ADMINISTRATOR;
+import static net.dv8tion.jda.api.entities.MessageEmbed.DESCRIPTION_MAX_LENGTH;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -31,6 +37,7 @@ import static org.sbot.commands.ListCommand.*;
 import static org.sbot.commands.context.CommandContext.TOO_MANY_ARGUMENTS;
 import static org.sbot.entities.alerts.Alert.Type.*;
 import static org.sbot.entities.alerts.AlertTest.*;
+import static org.sbot.exchanges.Exchange.BINANCE;
 import static org.sbot.utils.Dates.UTC;
 
 class ListCommandTest {
@@ -483,6 +490,69 @@ class ListCommandTest {
     }
 
     @Test
+    void exchangeCatalogueShowsSortedPairsAcrossCompleteEmbeds() {
+        var expectedPairs = IntStream.range(0, 600)
+                .mapToObj(number -> "TOKEN%04d/USDT".formatted(number))
+                .toList();
+        var originalPairs = BINANCE.getPairs();
+        try {
+            when(BINANCE.connector.getPairs()).thenReturn(Set.copyOf(expectedPairs));
+            var pages = exchangeCatalogue(Locale.FRANCE);
+            assertTrue(pages.size() > 1);
+            for (MessageEmbed page : pages) {
+                assertEquals("Paires sur binance", page.getTitle());
+                assertFalse(page.getDescription().isBlank());
+                assertTrue(page.getDescription().length() <= DESCRIPTION_MAX_LENGTH);
+            }
+            assertEquals(expectedPairs, pages.stream()
+                    .flatMap(page -> Arrays.stream(page.getDescription().split(", ")))
+                    .toList());
+        } finally {
+            when(BINANCE.connector.getPairs()).thenReturn(originalPairs);
+        }
+    }
+
+    @Test
+    void exchangeCatalogueUsesOneUsefulMessageForSmallAndUnavailableLists() {
+        var originalPairs = BINANCE.getPairs();
+        try {
+            when(BINANCE.connector.getPairs()).thenReturn(Set.of("ETH/BTC", "ADA/BTC"));
+            var loaded = exchangeCatalogue(Locale.UK);
+            assertEquals(1, loaded.size());
+            assertEquals("Trading pairs on binance", loaded.getFirst().getTitle());
+            assertEquals("ADA/BTC, ETH/BTC", loaded.getFirst().getDescription());
+
+            when(BINANCE.connector.getPairs()).thenReturn(Set.of());
+            var unavailable = exchangeCatalogue(Locale.UK);
+            assertEquals(1, unavailable.size());
+            assertEquals("Trading pairs on binance", unavailable.getFirst().getTitle());
+            assertEquals("The pair list is unavailable. Try again in a moment.", unavailable.getFirst().getDescription());
+        } finally {
+            when(BINANCE.connector.getPairs()).thenReturn(originalPairs);
+        }
+    }
+
+    private static List<MessageEmbed> exchangeCatalogue(Locale locale) {
+        MessageReceivedEvent event = mock();
+        when(event.getMessage()).thenReturn(mock());
+        when(event.getAuthor()).thenReturn(mock());
+        Context context = mock();
+        when(context.clock()).thenReturn(Clock.system(UTC));
+        var settings = new Settings(UserSettings.NO_USER.withLocale(locale), ServerSettings.PRIVATE_SERVER);
+        var commandContext = spy(CommandContext.of(context, settings, event, "list exchanges"));
+        doNothing().when(commandContext).reply(anyList(), anyInt());
+
+        new ListCommand().onCommand(commandContext);
+
+        ArgumentCaptor<List<Message>> reply = ArgumentCaptor.forClass(List.class);
+        verify(commandContext).reply(reply.capture(), anyInt());
+        return reply.getValue().stream().map(message -> {
+            assertEquals(1, message.embeds().size());
+            return message.embeds().getFirst().build();
+        }).toList();
+    }
+
+    @Test
     void onCommand() {
         long userId = 321L;
         long serverId = 123L;
@@ -513,8 +583,8 @@ class ListCommandTest {
 
         assertThrows(NullPointerException.class, () -> command.onCommand(null));
 
-        // settings, locales, timezone, exchanges commands
-        for(var arg : List.of(LIST_SETTINGS, LIST_LOCALES, LIST_TIMEZONES, LIST_EXCHANGES)) {
+        // settings, locales, and timezone commands
+        for(var arg : List.of(LIST_SETTINGS, LIST_LOCALES, LIST_TIMEZONES)) {
             var commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, ListCommand.NAME + "  " + arg));
             doNothing().when(commandContext).reply(anyList(), anyInt());
             command.onCommand(commandContext);
@@ -523,8 +593,6 @@ class ListCommandTest {
             List<Message> messages = messagesReply.getValue();
             if(LIST_TIMEZONES == arg) {
                 assertEquals(3, messages.size());
-            } else if(LIST_EXCHANGES == arg) {
-                assertEquals(8, messages.size());
             } else {
                 assertEquals(1, messages.size());
             }

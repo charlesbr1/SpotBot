@@ -1,4 +1,4 @@
-Sélectionnez la commande slash dans Discord et remplissez les champs indiqués.
+Ces exemples utilisent Binance. Lancez `/list selection:exchanges` pour voir les plateformes et les paires disponibles. Sélectionnez la commande slash et remplissez les champs indiqués.
 
 **Consulter le dernier prix de BTC/USDT**
 `/quote exchange:binance pair:BTC/USDT`

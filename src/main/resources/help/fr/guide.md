@@ -13,7 +13,7 @@ Utilisez un point ou une virgule pour les décimales, comme `0.025` ou `0,025`.
 Votre fuseau horaire est `{timezone}`. Le format est `{date-format}` pour les commandes slash et `{text-date-format}` pour les commandes par mention.
 `now+1.5` signifie dans 90 minutes. Modifiez votre fuseau horaire et le format de date avec `/update settings`.
 
-Les alertes de prix utilisent les bougies Binance clôturées. L’intervalle configuré pour vérifier les rappels est de {check-period} minutes.
+Les alertes de prix utilisent les bougies clôturées de la plateforme choisie. Utilisez `/list selection:exchanges` pour voir les plateformes et les paires disponibles. L’intervalle configuré pour vérifier les rappels est de {check-period} minutes.
 
 {delivery}
 
