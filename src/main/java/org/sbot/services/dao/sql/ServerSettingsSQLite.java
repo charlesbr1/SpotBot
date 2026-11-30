@@ -7,8 +7,8 @@ import org.jdbi.v3.core.mapper.RowMapper;
 import org.jdbi.v3.core.statement.SqlStatement;
 import org.jdbi.v3.core.statement.StatementContext;
 import org.jetbrains.annotations.NotNull;
-import org.sbot.entities.settings.ServerSettings;
 import org.sbot.entities.alerts.ClientType;
+import org.sbot.entities.settings.ServerSettings;
 import org.sbot.services.dao.ServerSettingsDao;
 import org.sbot.services.dao.sql.jdbi.AbstractJDBI;
 import org.sbot.services.dao.sql.jdbi.JDBIRepository;
@@ -18,19 +18,18 @@ import org.sbot.utils.Dates;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 import static java.time.ZoneOffset.UTC;
 import static java.util.Objects.requireNonNull;
+import static org.sbot.entities.alerts.Alert.PRIVATE_MESSAGES;
 import static org.sbot.entities.settings.ServerSettings.*;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_TIMEZONE;
-import static org.sbot.entities.alerts.Alert.PRIVATE_MESSAGES;
 import static org.sbot.services.dao.sql.ServerSettingsSQLite.SQL.EXPIRATION_DATE_ARGUMENT;
 import static org.sbot.services.dao.sql.ServerSettingsSQLite.SQL.Fields.*;
-import static org.sbot.utils.Dates.parseUtcDateTime;
+import static org.sbot.utils.ArgumentValidator.requireEpoch;
 
 public class ServerSettingsSQLite extends AbstractJDBI implements ServerSettingsDao {
 
@@ -51,12 +50,12 @@ public class ServerSettingsSQLite extends AbstractJDBI implements ServerSettings
 
         String CREATE_TABLE = """
                 CREATE TABLE IF NOT EXISTS server_settings (
-                discord_server_id INTEGER PRIMARY KEY,
-                timezone TEXT NOT NULL,
-                channel TEXT NOT NULL,
-                role TEXT NOT NULL,
-                admin_role TEXT NOT NULL,
-                last_access INTEGER NOT NULL) STRICT
+                discord_server_id BIGINT PRIMARY KEY,
+                timezone VARCHAR(64) NOT NULL,
+                channel VARCHAR(64) NOT NULL,
+                role VARCHAR(64) NOT NULL,
+                admin_role VARCHAR(64) NOT NULL,
+                last_access BIGINT NOT NULL)
                 """;
 
         String CREATE_LAST_ACCESS_INDEX = "CREATE INDEX IF NOT EXISTS server_settings_last_access_index ON server_settings (last_access)";
@@ -71,6 +70,16 @@ public class ServerSettingsSQLite extends AbstractJDBI implements ServerSettings
         String UPDATE_ADMIN_ROLE_OF_DISCORD_SERVER_ID = "UPDATE server_settings SET admin_role=:admin_role WHERE discord_server_id=:discord_server_id";
         String UPDATE_LAST_ACCESS_OF_DISCORD_SERVER_ID = "UPDATE server_settings SET last_access=:last_access WHERE discord_server_id=:discord_server_id";
         String DELETE_DISCORD_SERVERS_HAVING_LAST_ACCESS_BEFORE_AND_NOT_IN_ALERTS = "DELETE FROM server_settings WHERE last_access<:expirationDate AND discord_server_id NOT IN (SELECT a.server_id FROM alerts a)";
+
+        /*
+        CREATE FUNCTION update_and_return(new_value TEXT, condition_value TEXT) RETURNS TEXT AS
+$$
+    UPDATE ma_table
+    SET colonne1 = new_value
+    WHERE condition = condition_value;
+    SELECT colonne1 FROM ma_table WHERE condition = condition_value;
+$$
+         */
     }
 
     public static final class ServerSettingsMapper implements RowMapper<ServerSettings> {
@@ -81,8 +90,7 @@ public class ServerSettingsSQLite extends AbstractJDBI implements ServerSettings
             var spotBotChannel = rs.getString(SPOTBOT_CHANNEL);
             var spotBotRole = rs.getString(SPOTBOT_ROLE);
             var spotBotAdminRole = rs.getString(SPOTBOT_ADMIN_ROLE);
-            var lastAccess = parseUtcDateTime(rs.getTimestamp(LAST_ACCESS))
-                    .orElseThrow(() -> new IllegalArgumentException("Missing field server last_access"));
+            var lastAccess = rs.getLong(LAST_ACCESS);
             return ServerSettings.ofDiscordServer(discordServerId, timezone, spotBotChannel, spotBotRole, spotBotAdminRole, lastAccess);
         }
     }
@@ -173,20 +181,20 @@ public class ServerSettingsSQLite extends AbstractJDBI implements ServerSettings
     }
 
     @Override
-    public void updateLastAccess(@NotNull ClientType clientType, long serverId, @NotNull ZonedDateTime lastAccess) {
+    public void updateLastAccess(@NotNull ClientType clientType, long serverId, long lastAccess) {
         LOGGER.debug("updateLastAccess {} {} {}", clientType, serverId, lastAccess);
         switch (clientType) {
             case DISCORD:
-                update(SQL.UPDATE_LAST_ACCESS_OF_DISCORD_SERVER_ID, Map.of(DISCORD_SERVER_ID, serverId, LAST_ACCESS, lastAccess));
+                update(SQL.UPDATE_LAST_ACCESS_OF_DISCORD_SERVER_ID, Map.of(DISCORD_SERVER_ID, serverId, LAST_ACCESS, requireEpoch(lastAccess)));
         }
     }
 
     @Override
-    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, @NotNull ZonedDateTime expirationDate) {
+    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, long expirationDate) {
         LOGGER.debug("deleteHavingLastAccessBeforeAndNotInAlerts {} {}", clientType, expirationDate);
         return switch (clientType) {
             case DISCORD -> update(SQL.DELETE_DISCORD_SERVERS_HAVING_LAST_ACCESS_BEFORE_AND_NOT_IN_ALERTS,
-                    Map.of(EXPIRATION_DATE_ARGUMENT, expirationDate.toInstant().toEpochMilli()));
+                    Map.of(EXPIRATION_DATE_ARGUMENT, requireEpoch(expirationDate)));
         };
     }
 }

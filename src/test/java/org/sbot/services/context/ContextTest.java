@@ -2,7 +2,6 @@ package org.sbot.services.context;
 
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.Test;
-import org.sbot.exchanges.Exchanges;
 import org.sbot.services.context.Context.Parameters;
 import org.sbot.services.dao.memory.AlertsMemory;
 import org.sbot.services.dao.memory.LastCandlesticksMemory;
@@ -25,7 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.sbot.services.context.Context.Parameters.MAX_CHECK_PERIOD;
 import static org.sbot.services.context.Context.Parameters.MAX_HOURLY_SYNC_DELTA;
 import static org.sbot.services.context.TransactionalContext.DEFAULT_ISOLATION_LEVEL;
-import static org.sbot.services.dao.sql.jdbi.JDBIRepositoryTest.SQLITE_MEMORY_PERSISTENT;
+import static org.sbot.services.dao.sql.jdbi.JDBIRepositoryTest.DB_URL_MEMORY_PERSISTENT;
 
 class ContextTest {
 
@@ -53,9 +52,9 @@ class ContextTest {
         assertInstanceOf(LastCandlesticksMemory.class, context.dataServices().lastCandlesticksDao().apply(null));
 
         Context sqlContext;
-        try (var handle = Jdbi.create(SQLITE_MEMORY_PERSISTENT).open()) { // need to maintain a handle open to keep data in memory during init
-            parameters = Parameters.of(SQLITE_MEMORY_PERSISTENT, "discordTokenFile", 1, 1);
-            sqlContext = Context.of(Clock.systemUTC(), parameters, new JDBIRepository(SQLITE_MEMORY_PERSISTENT), ctx -> mock(Discord.class));
+        try (var handle = Jdbi.create(DB_URL_MEMORY_PERSISTENT).open()) { // need to maintain a handle open to keep data in memory during init
+            parameters = Parameters.of(DB_URL_MEMORY_PERSISTENT, "discordTokenFile", 1, 1);
+            sqlContext = Context.of(Clock.systemUTC(), parameters, new JDBIRepository(DB_URL_MEMORY_PERSISTENT), ctx -> mock(Discord.class));
         }
         assertNotNull(sqlContext.dataServices());
         assertNotNull(sqlContext.dataServices().userSettingsDao());
@@ -84,14 +83,6 @@ class ContextTest {
         assertNotNull(context.services().matchingService());
         assertNotNull(context.services().alertsWatcher());
         assertEquals(discord, context.services().discord());
-    }
-
-    @Test
-    void exchanges() {
-        Parameters parameters = Parameters.of(null, "discordTokenFile", 1, 1);
-        Discord discord = mock();
-        var context = Context.of(Clock.systemUTC(), parameters, null, ctx -> discord);
-        assertInstanceOf(Exchanges.class, context.exchanges());
     }
 
     @Test
@@ -137,6 +128,13 @@ class ContextTest {
     }
 
     @Test
+    void streamingService() {
+        Parameters parameters = Parameters.of(null, "discordTokenFile", 1, 1);
+        var context = Context.of(Clock.systemUTC(), parameters, null, ctx -> mock(Discord.class));
+        assertNotNull(context.streamingService());
+    }
+
+    @Test
     void matchingService() {
         Parameters parameters = Parameters.of(null, "discordTokenFile", 1, 1);
         var context = Context.of(Clock.systemUTC(), parameters, null, ctx -> mock(Discord.class));
@@ -155,16 +153,6 @@ class ContextTest {
         Parameters parameters = Parameters.of(null, "discordTokenFile", 1, 1);
         var context = Context.of(Clock.systemUTC(), parameters, null, ctx -> mock(Discord.class));
         assertNotNull(context.alertsWatcher());
-    }
-
-    @Test
-    void asThreadSafeTxContext() {
-        Parameters parameters = Parameters.of(null, "discordTokenFile", 1, 1);
-        var context = Context.of(Clock.systemUTC(), parameters, null, ctx -> mock(Discord.class));
-        assertNotNull(context.asThreadSafeTxContext(SERIALIZABLE, 1));
-        assertThrows(NullPointerException.class, () -> context.asThreadSafeTxContext(null, 1));
-        assertThrows(IllegalArgumentException.class, () -> context.asThreadSafeTxContext(SERIALIZABLE, 0));
-        assertThrows(IllegalArgumentException.class, () -> context.asThreadSafeTxContext(SERIALIZABLE, -1));
     }
 
     @Test

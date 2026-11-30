@@ -10,10 +10,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.sbot.commands.context.CommandContext;
 import org.sbot.entities.Message;
+import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.settings.ServerSettings;
 import org.sbot.entities.settings.Settings;
 import org.sbot.entities.settings.UserSettings;
-import org.sbot.entities.alerts.Alert;
 import org.sbot.services.NotificationsService;
 import org.sbot.services.context.Context;
 import org.sbot.services.context.Context.DataServices;
@@ -24,9 +24,10 @@ import org.sbot.services.dao.UserSettingsDao;
 import org.sbot.services.discord.Discord;
 import org.sbot.utils.Dates;
 import org.sbot.utils.DatesTest;
+import org.sbot.utils.MutableDecimalParser;
 
-import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
@@ -37,7 +38,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-import static java.math.BigDecimal.ONE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -47,8 +47,7 @@ import static org.sbot.commands.CommandAdapter.SELECTION_ARGUMENT;
 import static org.sbot.commands.CommandAdapterTest.assertExceptionContains;
 import static org.sbot.commands.UpdateCommand.*;
 import static org.sbot.commands.context.CommandContext.TOO_MANY_ARGUMENTS;
-import static org.sbot.entities.alerts.Alert.DEFAULT_REPEAT;
-import static org.sbot.entities.alerts.Alert.DEFAULT_SNOOZE_HOURS;
+import static org.sbot.entities.alerts.Alert.*;
 import static org.sbot.entities.alerts.Alert.Type.*;
 import static org.sbot.entities.alerts.AlertTest.*;
 import static org.sbot.entities.alerts.ClientType.DISCORD;
@@ -56,7 +55,8 @@ import static org.sbot.entities.alerts.RemainderAlert.REMAINDER_DEFAULT_REPEAT;
 import static org.sbot.services.dao.AlertsDao.UpdateField.*;
 import static org.sbot.services.dao.AlertsDaoTest.assertDeepEquals;
 import static org.sbot.utils.ArgumentValidator.*;
-import static org.sbot.utils.Dates.UTC;
+import static org.sbot.utils.Dates.*;
+import static org.sbot.utils.MutableDecimalTest.ONE;
 
 class UpdateCommandTest {
 
@@ -302,7 +302,7 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -505,7 +505,7 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -524,7 +524,7 @@ class UpdateCommandTest {
         assertExceptionContains(IllegalArgumentException.class, "Negative", () -> command.onCommand(fc2));
 
         var fc3 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " from_price 123 123456789012345678901"));
-        assertExceptionContains(IllegalArgumentException.class, "too long", () -> command.onCommand(fc3));
+        assertExceptionContains(IllegalArgumentException.class, "invalid", () -> command.onCommand(fc3));
 
         var fc4 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " from_price 123 1 too"));
         assertExceptionContains(IllegalArgumentException.class, TOO_MANY_ARGUMENTS, () -> command.onCommand(fc4));
@@ -651,7 +651,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(6)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(2)).update(alertCaptor.capture(), eq(Set.of(FROM_PRICE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withFromPrice(new BigDecimal("77.1234567")), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withFromPrice(MutableDecimalParser.parse("77.1234567")), alertArg);
 
         verify(discord).guildServer(anyLong());
         verify(guild).getName();
@@ -694,7 +694,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(8)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(3)).update(alertCaptor.capture(), eq(Set.of(FROM_PRICE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withFromPrice(new BigDecimal("7")), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withFromPrice(MutableDecimalParser.parse("7")), alertArg);
         verify(discord).guildServer(anyLong());
         verify(guild, times(2)).getName();
 
@@ -718,7 +718,7 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -737,7 +737,7 @@ class UpdateCommandTest {
         assertExceptionContains(IllegalArgumentException.class, "Negative", () -> command.onCommand(fc2));
 
         var fc3 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " to_price 123 123456789012345678901"));
-        assertExceptionContains(IllegalArgumentException.class, "too long", () -> command.onCommand(fc3));
+        assertExceptionContains(IllegalArgumentException.class, "invalid", () -> command.onCommand(fc3));
 
         var fc4 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " to_price 123 1 too"));
         assertExceptionContains(IllegalArgumentException.class, TOO_MANY_ARGUMENTS, () -> command.onCommand(fc4));
@@ -864,7 +864,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(6)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(2)).update(alertCaptor.capture(), eq(Set.of(TO_PRICE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withToPrice(new BigDecimal("77.1234567")), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withToPrice(MutableDecimalParser.parse("77.1234567")), alertArg);
 
         verify(discord).guildServer(anyLong());
         verify(guild).getName();
@@ -907,7 +907,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(8)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(3)).update(alertCaptor.capture(), eq(Set.of(TO_PRICE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withToPrice(new BigDecimal("7")), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withToPrice(MutableDecimalParser.parse("7")), alertArg);
         verify(discord).guildServer(anyLong());
         verify(guild, times(2)).getName();
 
@@ -931,7 +931,8 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        long nowEpoch = now.toInstant().toEpochMilli();
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -1009,7 +1010,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(2)).update(any(), any());
 
         var alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/BTC", trend).withFromDate(now.plusHours(1L)), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/BTC", trend).withFromDate(plusHours(nowEpoch, 1L)), alertArg);
         verify(discord, times(2)).guildServer(TEST_SERVER_ID);
         verify(guild, times(2)).getName();
 
@@ -1094,7 +1095,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(2)).update(alertCaptor.capture(), eq(Set.of(FROM_DATE)));
         verify(alertsDao, times(3)).update(any(), any());
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "DOT/XRP", trend).withServerId(TEST_SERVER_ID).withFromDate(now.minusHours(3L)), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "DOT/XRP", trend).withServerId(TEST_SERVER_ID).withFromDate(plusHours(nowEpoch, -3L)), alertArg);
 
         verify(discord, times(2)).guildServer(anyLong());
         verify(guild, times(2)).getName();
@@ -1138,7 +1139,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(3)).update(alertCaptor.capture(), eq(Set.of(FROM_DATE)));
         verify(alertsDao, times(4)).update(any(), any());
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId + 1, "ETH/BTC", trend).withServerId(TEST_SERVER_ID).withFromDate(Dates.parseLocalDateTime(Locale.UK, "12/12/2112-16:32").atZone(ZoneId.of("Europe/Paris"))), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId + 1, "ETH/BTC", trend).withServerId(TEST_SERVER_ID).withFromDate(Dates.parseLocalDateTime(Locale.UK, "12/12/2112-16:32").atZone(ZoneId.of("Europe/Paris")).toInstant().toEpochMilli()), alertArg);
         verify(discord, times(2)).guildServer(anyLong());
         verify(guild, times(3)).getName();
 
@@ -1162,7 +1163,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(2)).update(alertCaptor.capture(), eq(Set.of(LISTENING_DATE, FROM_DATE)));
         verify(alertsDao, times(5)).update(any(), any());
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", range).withServerId(TEST_SERVER_ID).withListeningDateFromDate(now.plusHours(14L), now.plusHours(14L)), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", range).withServerId(TEST_SERVER_ID).withListeningDateFromDate(plusHours(nowEpoch, 14L), plusHours(nowEpoch, 14L)), alertArg);
         verify(notificationsService).sendNotifications();
 
         // parse null, range, listening date = now
@@ -1176,7 +1177,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(3)).update(alertCaptor.capture(), eq(Set.of(LISTENING_DATE, FROM_DATE)));
         verify(alertsDao, times(6)).update(any(), any());
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", range).withServerId(TEST_SERVER_ID).withListeningDateFromDate(now, null), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", range).withServerId(TEST_SERVER_ID).withListeningDateFromDate(nowEpoch, NO_DATE), alertArg);
         verify(notificationsService).sendNotifications();
 
         // remainder, listening date = from_date
@@ -1190,11 +1191,11 @@ class UpdateCommandTest {
         verify(alertsDao, times(4)).update(alertCaptor.capture(), eq(Set.of(LISTENING_DATE, FROM_DATE)));
         verify(alertsDao, times(7)).update(any(), any());
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ADA/USD", remainder).withServerId(TEST_SERVER_ID).withListeningDateFromDate(now.plusMinutes(90L), now.plusMinutes(90L)), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ADA/USD", remainder).withServerId(TEST_SERVER_ID).withListeningDateFromDate(plusMinutes(nowEpoch, 90L), plusMinutes(nowEpoch, 90L)), alertArg);
         verify(notificationsService).sendNotifications();
 
         // remainder, disabled, listening date = from_date
-        when(alertsDao.getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId)).thenReturn(Optional.of(createTestAlertWithUserIdAndPairType(userId, "ADA/USD", remainder).withListeningDateRepeat(null, (short) -2).withServerId(TEST_SERVER_ID)));
+        when(alertsDao.getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId)).thenReturn(Optional.of(createTestAlertWithUserIdAndPairType(userId, "ADA/USD", remainder).withListeningDateRepeat(NO_DATE, (short) -2).withServerId(TEST_SERVER_ID)));
         commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME + " from_date 123 now +1.5"));
         doNothing().when(commandContext).reply(anyList(), anyInt());
         command.onCommand(commandContext);
@@ -1204,7 +1205,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(1)).update(alertCaptor.capture(), eq(Set.of(LISTENING_DATE, FROM_DATE, REPEAT)));
         verify(alertsDao, times(8)).update(any(), any());
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ADA/USD", remainder).withServerId(TEST_SERVER_ID).withListeningDateFromDate(now.plusMinutes(90L), now.plusMinutes(90L)).withRepeat(REMAINDER_DEFAULT_REPEAT), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ADA/USD", remainder).withServerId(TEST_SERVER_ID).withListeningDateFromDate(plusMinutes(nowEpoch, 90L), plusMinutes(nowEpoch, 90L)).withRepeat(REMAINDER_DEFAULT_REPEAT), alertArg);
         verify(notificationsService).sendNotifications();
 
         when(alertsDao.getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId)).thenReturn(Optional.of(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", remainder).withServerId(TEST_SERVER_ID)));
@@ -1227,7 +1228,8 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        long nowEpoch = now.toInstant().toEpochMilli();
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -1294,7 +1296,7 @@ class UpdateCommandTest {
         var alertCaptor = ArgumentCaptor.forClass(Alert.class);
         verify(alertsDao).update(alertCaptor.capture(), eq(Set.of(TO_DATE)));
         var alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId).withToDate(now.plusHours(1L)), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId).withToDate(plusHours(nowEpoch, 1L)), alertArg);
         verify(discord).guildServer(TEST_SERVER_ID);
         verify(guild).getName();
 
@@ -1378,7 +1380,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(7)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(2)).update(alertCaptor.capture(), eq(Set.of(TO_DATE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withToDate(null), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withToDate(NO_DATE), alertArg);
 
         verify(discord).guildServer(anyLong());
         verify(guild).getName();
@@ -1421,7 +1423,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(9)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(3)).update(alertCaptor.capture(), eq(Set.of(TO_DATE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withToDate(Dates.parseLocalDateTime(Locale.UK, "12/12/2112-16:32").atZone(ZoneId.of("Europe/Paris"))), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withToDate(Dates.parseLocalDateTime(Locale.UK, "12/12/2112-16:32").atZone(ZoneId.of("Europe/Paris")).toInstant().toEpochMilli()), alertArg);
         verify(discord).guildServer(anyLong());
         verify(guild, times(2)).getName();
 
@@ -1444,7 +1446,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(10)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(4)).update(alertCaptor.capture(), eq(Set.of(TO_DATE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", trend).withServerId(TEST_SERVER_ID).withToDate(now), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", trend).withServerId(TEST_SERVER_ID).withToDate(nowEpoch), alertArg);
 
         when(alertsDao.getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId)).thenReturn(Optional.of(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", range).withServerId(TEST_SERVER_ID)));
         commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME + " to_date 123 null"));
@@ -1455,7 +1457,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(11)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(5)).update(alertCaptor.capture(), eq(Set.of(TO_DATE)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", range).withServerId(TEST_SERVER_ID).withToDate(null), alertArg);
+        assertDeepEquals(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", range).withServerId(TEST_SERVER_ID).withToDate(NO_DATE), alertArg);
 
         when(alertsDao.getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId)).thenReturn(Optional.of(createTestAlertWithUserIdAndPairType(userId, "ETH/USD", remainder).withServerId(TEST_SERVER_ID)));
         var fc7 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME + " to_date 123 now"));
@@ -1477,7 +1479,7 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -1496,7 +1498,7 @@ class UpdateCommandTest {
         assertExceptionContains(IllegalArgumentException.class, "Negative", () -> command.onCommand(fc2));
 
         var fc3 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " margin 123 123456789012345678901"));
-        assertExceptionContains(IllegalArgumentException.class, "too long", () -> command.onCommand(fc3));
+        assertExceptionContains(IllegalArgumentException.class, "invalid", () -> command.onCommand(fc3));
 
         var fc4 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " margin 123 1 too"));
         assertExceptionContains(IllegalArgumentException.class, TOO_MANY_ARGUMENTS, () -> command.onCommand(fc4));
@@ -1623,7 +1625,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(6)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(2)).update(alertCaptor.capture(), eq(Set.of(MARGIN)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withMargin(new BigDecimal("77.1234567")), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withMargin(MutableDecimalParser.parse("77.1234567")), alertArg);
 
         verify(discord).guildServer(anyLong());
         verify(guild).getName();
@@ -1666,7 +1668,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(8)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(3)).update(alertCaptor.capture(), eq(Set.of(MARGIN)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withMargin(new BigDecimal("7")), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID).withMargin(MutableDecimalParser.parse("7")), alertArg);
         verify(discord).guildServer(anyLong());
         verify(guild, times(2)).getName();
 
@@ -1690,7 +1692,7 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -1706,10 +1708,10 @@ class UpdateCommandTest {
         assertExceptionContains(IllegalArgumentException.class, "value", () -> command.onCommand(fc1));
 
         var fc2 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " repeat 123 " + (REPEAT_MIN - 1)));
-        assertExceptionContains(IllegalArgumentException.class, CHOICE_REPEAT, () -> command.onCommand(fc2));
+        assertExceptionContains(IllegalArgumentException.class, "Repeat", () -> command.onCommand(fc2));
 
         var fc3 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " repeat 123 " + (REPEAT_MAX + 1)));
-        assertExceptionContains(IllegalArgumentException.class, CHOICE_REPEAT, () -> command.onCommand(fc3));
+        assertExceptionContains(IllegalArgumentException.class, "Repeat", () -> command.onCommand(fc3));
 
         var fc4 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " repeat 123 1 too"));
         assertExceptionContains(IllegalArgumentException.class, TOO_MANY_ARGUMENTS, () -> command.onCommand(fc4));
@@ -1903,7 +1905,8 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        long nowEpoch = now.toInstant().toEpochMilli();
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -1919,10 +1922,10 @@ class UpdateCommandTest {
         assertExceptionContains(IllegalArgumentException.class, "value", () -> command.onCommand(fc1));
 
         var fc2 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " snooze 123 " + (SNOOZE_MIN - 1)));
-        assertExceptionContains(IllegalArgumentException.class, CHOICE_SNOOZE, () -> command.onCommand(fc2));
+        assertExceptionContains(IllegalArgumentException.class, "Snooze", () -> command.onCommand(fc2));
 
         var fc3 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " snooze 123 " + (SNOOZE_MAX + 1)));
-        assertExceptionContains(IllegalArgumentException.class, CHOICE_SNOOZE, () -> command.onCommand(fc3));
+        assertExceptionContains(IllegalArgumentException.class, "Snooze", () -> command.onCommand(fc3));
 
         var fc4 = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME +   " snooze 123 1 too"));
         assertExceptionContains(IllegalArgumentException.class, TOO_MANY_ARGUMENTS, () -> command.onCommand(fc4));
@@ -1979,9 +1982,9 @@ class UpdateCommandTest {
         verify(notificationsService, never()).sendNotifications();
 
         // test with snooze alert, listening date updated
-        assertFalse(alert.inSnooze(now));
-        alert = alert.withListeningDateRepeat(now.plusMinutes(1L), alert.repeat);
-        assertTrue(alert.inSnooze(now));
+        assertFalse(alert.inSnooze(nowEpoch));
+        alert = alert.withListeningDateRepeat(plusMinutes(nowEpoch, 1L), alert.repeat);
+        assertTrue(alert.inSnooze(nowEpoch));
         assertEquals(DEFAULT_SNOOZE_HOURS, alert.snooze);
         var newSnooze = (short) 3;
         assertNotEquals(newSnooze, alert.snooze);
@@ -1995,7 +1998,7 @@ class UpdateCommandTest {
         alertCaptor = ArgumentCaptor.forClass(Alert.class);
         verify(alertsDao).update(alertCaptor.capture(), eq(Set.of(LISTENING_DATE, SNOOZE)));
         alertArg = alertCaptor.getValue();
-        var newListeningDate = alert.listeningDate.minusHours(alert.snooze).plusHours(newSnooze);
+        var newListeningDate = plusHours(plusHours(alert.listeningDate, -alert.snooze), newSnooze);
         assertDeepEquals(alert.withListeningDateSnooze(newListeningDate, (short) newSnooze), alertArg);
         verify(discord, times(2)).guildServer(TEST_SERVER_ID);
         verify(guild, times(2)).getName();
@@ -2148,7 +2151,7 @@ class UpdateCommandTest {
         when(messageReceivedEvent.getAuthor()).thenReturn(user);
         when(user.getIdLong()).thenReturn(userId);
         Context context = mock(Context.class);
-        ZonedDateTime now = TEST_FROM_DATE.truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = Instant.ofEpochMilli(TEST_FROM_DATE).atZone(UTC).truncatedTo(ChronoUnit.MINUTES);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         AlertsDao alertsDao = mock();
         NotificationsDao notificationsDao = mock();
@@ -2210,7 +2213,7 @@ class UpdateCommandTest {
         var alertCaptor = ArgumentCaptor.forClass(Alert.class);
         verify(alertsDao).update(alertCaptor.capture(), eq(Set.of(LISTENING_DATE, REPEAT)));
         var alertArg = alertCaptor.getValue();
-        assertDeepEquals(createTestAlertWithUserId(userId).withListeningDateRepeat(null, DEFAULT_REPEAT), alertArg);
+        assertDeepEquals(createTestAlertWithUserId(userId).withListeningDateRepeat(NO_DATE, DEFAULT_REPEAT), alertArg);
         verify(discord).guildServer(TEST_SERVER_ID);
         verify(guild).getName();
 
@@ -2284,7 +2287,7 @@ class UpdateCommandTest {
         verify(notificationsService, never()).sendNotifications();
 
         // server channel, same user, same server  ok
-        var alert = createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withListeningDateRepeat(null, (short)-1);
+        var alert = createTestAlertWithUserId(userId).withServerId(TEST_SERVER_ID).withListeningDateRepeat(NO_DATE, (short)-1);
         when(alertsDao.getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId)).thenReturn(Optional.of(alert));
         commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME + " enable 123 true"));
         doNothing().when(commandContext).reply(anyList(), anyInt());
@@ -2328,7 +2331,7 @@ class UpdateCommandTest {
         // server channel, not same user, same server, admin,  ok, notification sent
         when(member.hasPermission(Permission.ADMINISTRATOR)).thenReturn(true);
         alert = createTestAlertWithUserId(userId + 1).withServerId(TEST_SERVER_ID)
-                .withListeningDateRepeat(null, (short) 2).withFromDate(null);
+                .withListeningDateRepeat(NO_DATE, (short) 2).withFromDate(NO_DATE);
         when(alertsDao.getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId)).thenReturn(Optional.of(alert));
         commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, UpdateCommand.NAME + " enable 123 1"));
         doNothing().when(commandContext).reply(anyList(), anyInt());
@@ -2338,7 +2341,7 @@ class UpdateCommandTest {
         verify(alertsDao, times(8)).getAlertWithoutMessage(TEST_CLIENT_TYPE, alertId);
         verify(alertsDao, times(3)).update(alertCaptor.capture(), eq(Set.of(LISTENING_DATE, REPEAT)));
         alertArg = alertCaptor.getValue();
-        assertDeepEquals(alert.withListeningDateRepeat(now, (short) 2), alertArg);
+        assertDeepEquals(alert.withListeningDateRepeat(now.toInstant().toEpochMilli(), (short) 2), alertArg);
         verify(discord).guildServer(anyLong());
         verify(guild, times(2)).getName();
 
@@ -2351,45 +2354,37 @@ class UpdateCommandTest {
     }
 
     @Test
-    void notEquals() {
-        ZonedDateTime now = Dates.nowUtc(Clock.systemUTC());
-        assertFalse(UpdateCommand.notEquals(null, null));
-        assertFalse(UpdateCommand.notEquals(now, now));
-        assertTrue(UpdateCommand.notEquals(null, now));
-        assertTrue(UpdateCommand.notEquals(now, null));
-        assertTrue(UpdateCommand.notEquals(now, now.plusNanos(1L)));
-    }
-
-    @Test
     void validateDateArgument() {
-        ZonedDateTime now = Dates.nowUtc(Clock.systemUTC());
-        assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, trend, null, "name"));
-        assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, remainder, null, "name"));
-        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, range, null, "name"));
+        long now = DatesTest.nowUtc();
+        assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, trend, NO_DATE, "name"));
+        assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, remainder, NO_DATE, "name"));
+        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, range, NO_DATE, "name"));
+        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, trend, now, "name"));
 
-        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, trend, mock(), "name"));
         assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, remainder, now, "name"));
-        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, remainder, now.plusHours(1L), "name"));
+        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, remainder, plusHours(now, 1L), "name"));
         assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, range, now, "name"));
-        assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, range, now.minusSeconds(1L), "name"));
+        assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, range, plusSeconds(now, -1L), "name"));
         assertThrows(IllegalArgumentException.class, () -> UpdateCommand.validateDateArgument(now, range, now, DISPLAY_TO_DATE));
-        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, range, now.plusHours(1L), DISPLAY_TO_DATE));
+        assertDoesNotThrow(() -> UpdateCommand.validateDateArgument(now, range, plusHours(now, 1L), DISPLAY_TO_DATE));
     }
 
     @Test
     void listeningDate() {
-        assertThrows(NullPointerException.class, () -> UpdateCommand.listeningDate(null, mock()));
-        assertThrows(NullPointerException.class, () -> UpdateCommand.listeningDate(mock(), null));
+        assertThrows(IllegalArgumentException.class, () -> UpdateCommand.listeningDate(NO_DATE, null));
+        long now = DatesTest.nowUtc();
+        assertThrows(NullPointerException.class, () -> UpdateCommand.listeningDate(now, null));
 
-        ZonedDateTime now = Dates.nowUtc(Clock.systemUTC());
-        ZonedDateTime fromDate = now.minusMinutes(146L);
-        var alert = createTestAlertWithType(trend).withListeningDateRepeat(null, DEFAULT_REPEAT);
-        alert = createTestAlertWithType(trend).withFromDate(fromDate).withListeningDateRepeat(null, DEFAULT_REPEAT);
+        long fromDate = minusMinutes(now, 146L);
+        var alert = createTestAlertWithType(trend).withListeningDateRepeat(NO_DATE, DEFAULT_REPEAT);
+        alert = createTestAlertWithType(trend).withFromDate(fromDate).withListeningDateRepeat(NO_DATE, DEFAULT_REPEAT);
         assertEquals(now, UpdateCommand.listeningDate(now, alert));
-        alert = createTestAlertWithType(trend).withFromDate(fromDate).withListeningDateRepeat(fromDate.minusMinutes(45L), DEFAULT_REPEAT);
-        assertEquals(fromDate.minusMinutes(45L), UpdateCommand.listeningDate(now, alert));
+        alert = createTestAlertWithType(trend).withFromDate(fromDate).withListeningDateRepeat(minusMinutes(fromDate, 45L), DEFAULT_REPEAT);
+        assertEquals(minusMinutes(fromDate, 45L), UpdateCommand.listeningDate(now, alert));
 
-        assertEquals(fromDate, UpdateCommand.listeningDate(now, createTestAlertWithType(range).withFromDate(fromDate)));
+        assertEquals(now, UpdateCommand.listeningDate(now, createTestAlertWithType(range).withFromDate(fromDate)));
+        long future = plusMinutes(now, 15L);
+        assertEquals(future, UpdateCommand.listeningDate(now, createTestAlertWithType(range).withFromDate(future)));
         assertEquals(fromDate, UpdateCommand.listeningDate(now, createTestAlertWithType(remainder).withFromDate(fromDate)));
     }
 }

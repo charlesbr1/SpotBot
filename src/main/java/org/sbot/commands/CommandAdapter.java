@@ -13,13 +13,14 @@ import org.sbot.SpotBot;
 import org.sbot.commands.context.CommandContext;
 import org.sbot.entities.Message;
 import org.sbot.entities.alerts.Alert;
+import org.sbot.exchanges.ExchangePair;
 import org.sbot.services.dao.AlertsDao;
 import org.sbot.services.dao.NotificationsDao;
 import org.sbot.services.discord.CommandListener;
 import org.sbot.services.discord.Discord;
 
 import java.awt.Color;
-import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
@@ -30,8 +31,7 @@ import static org.sbot.commands.SecurityAccess.sameUser;
 import static org.sbot.commands.interactions.SelectEditInteraction.updateMenuOf;
 import static org.sbot.entities.alerts.Alert.Type.remainder;
 import static org.sbot.entities.alerts.Alert.isPrivate;
-import static org.sbot.utils.ArgumentValidator.requireOneItem;
-import static org.sbot.utils.ArgumentValidator.requirePositive;
+import static org.sbot.utils.ArgumentValidator.*;
 
 public abstract class CommandAdapter implements CommandListener {
 
@@ -184,7 +184,18 @@ public abstract class CommandAdapter implements CommandListener {
         });
     }
 
-    protected static Message createdAlertMessage(@NotNull CommandContext context, @NotNull ZonedDateTime now, @NotNull Alert alert) {
+    protected static void subscribePrices(@NotNull CommandContext context, long now, @NotNull Alert alert) {
+        if(alert.listeningDate <= now) {
+            subscribePrices(context, ExchangePair.of(alert.exchange, alert.pair));
+        }
+    }
+
+    protected static void subscribePrices(@NotNull CommandContext context, @NotNull ExchangePair exchangePair) {
+        Thread.ofVirtual().name("Alert stream subscriber " + exchangePair)
+                .start(() -> context.streamingService().subscribeStreams(List.of(exchangePair)));
+    }
+
+    protected static Message createdAlertMessage(@NotNull CommandContext context, long now, @NotNull Alert alert) {
         var message = editableAlertMessage(context, now, alert, 0, 0);
         if (remainder != alert.type) {
             requireOneItem(message.embeds()).appendDescription(alertMessageTips(alert.message));
@@ -192,23 +203,23 @@ public abstract class CommandAdapter implements CommandListener {
         return message;
     }
 
-    protected static Message editableAlertMessage(@NotNull CommandContext context, ZonedDateTime now, @NotNull Alert alert, long offset, long total) {
+    protected static Message editableAlertMessage(@NotNull CommandContext context, long now, @NotNull Alert alert, long offset, long total) {
         return Message.of(decoratedAlertEmbed(context, now, alert, offset, total),
                 ActionRow.of(updateMenuOf(alert)));
     }
 
-    protected static EmbedBuilder decoratedAlertEmbed(@NotNull CommandContext context, @NotNull ZonedDateTime now, @NotNull Alert alert, long offset, long total) {
+    protected static EmbedBuilder decoratedAlertEmbed(@NotNull CommandContext context, long now, @NotNull Alert alert, long offset, long total) {
         return alertEmbed(context, now, alert)
                 .setTitle('[' + alert.pair + ALERT_TITLE_PAIR_FOOTER + alert.message)
                 .setFooter(total > 0 ? "(" + offset + "/" + total + ")" : null);
     }
 
-    static EmbedBuilder alertEmbed(@NotNull CommandContext context, @NotNull ZonedDateTime now, @NotNull Alert alert) {
+    static EmbedBuilder alertEmbed(@NotNull CommandContext context, long now, @NotNull Alert alert) {
         var serverName = switch (alert.clientType) {
             case DISCORD -> isPrivateChannel(context) && !isPrivate(alert.serverId) ?
                     context.discord().guildServer(alert.serverId).map(Discord::guildName).orElse("unknown") : null;
         };
-        return alert.descriptionMessage(requireNonNull(now), serverName);
+        return alert.descriptionMessage(requireEpoch(now), serverName);
     }
 
     protected static Message userSetupNeeded(@NotNull String title, @NotNull String message) {

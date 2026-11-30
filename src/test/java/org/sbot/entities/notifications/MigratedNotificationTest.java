@@ -7,6 +7,7 @@ import org.sbot.utils.DatesTest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.sbot.entities.FieldParser.format;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
 import static org.sbot.entities.alerts.Alert.Type.range;
 import static org.sbot.entities.alerts.AlertTest.TEST_CLIENT_TYPE;
@@ -23,7 +24,7 @@ class MigratedNotificationTest {
     @Test
     void of() {
         var now = DatesTest.nowUtc();
-        assertThrows(NullPointerException.class, () -> MigratedNotification.of(TEST_CLIENT_TYPE, null, DEFAULT_LOCALE, 123L, 321L, range, "tickerOrPair", "fromServer", "toServer", Reason.ADMIN, 1L));
+        assertThrows(IllegalArgumentException.class, () -> MigratedNotification.of(TEST_CLIENT_TYPE, NO_DATE, DEFAULT_LOCALE, 123L, 321L, range, "tickerOrPair", "fromServer", "toServer", Reason.ADMIN, 1L));
         assertThrows(NullPointerException.class, () -> MigratedNotification.of(TEST_CLIENT_TYPE, now, null, 123L, 321L, range, "tickerOrPair", "fromServer", "toServer", Reason.ADMIN, 1L));
         assertThrows(NullPointerException.class, () -> MigratedNotification.of(TEST_CLIENT_TYPE, now, DEFAULT_LOCALE, 123L, 321L, range, null, "fromServer", "toServer", Reason.ADMIN, 1L));
         assertThrows(NullPointerException.class, () -> MigratedNotification.of(TEST_CLIENT_TYPE, now, DEFAULT_LOCALE, 123L, 321L, range, "tickerOrPair", null, "toServer", Reason.ADMIN, 1L));

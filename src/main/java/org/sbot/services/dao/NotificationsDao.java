@@ -5,7 +5,6 @@ import org.sbot.entities.notifications.Notification;
 import org.sbot.entities.notifications.Notification.NotificationStatus;
 import org.sbot.entities.notifications.RecipientType;
 
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -16,6 +15,8 @@ public interface NotificationsDao {
     @NotNull
     List<Notification> getNewNotifications(long limit);
 
+    void requeue(@NotNull NotificationStatus previousStatus);
+
     long unblockStatusOfRecipient(@NotNull RecipientType recipientType, @NotNull String userId);
 
     void statusRecipientBatchUpdate(@NotNull NotificationStatus status, @NotNull String recipientId, @NotNull RecipientType recipientType, @NotNull Consumer<BatchEntry> updater);
@@ -24,5 +25,5 @@ public interface NotificationsDao {
 
     void delete(@NotNull Consumer<BatchEntry> deleter);
 
-    long deleteHavingCreationDateBefore(@NotNull ZonedDateTime expirationDate);
+    long deleteHavingCreationDateBefore(long expirationDate);
 }

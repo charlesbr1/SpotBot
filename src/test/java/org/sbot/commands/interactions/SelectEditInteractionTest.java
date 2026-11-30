@@ -33,9 +33,10 @@ import static org.sbot.commands.context.CommandContext.TOO_MANY_ARGUMENTS;
 import static org.sbot.commands.interactions.Interactions.INTERACTION_ID_SEPARATOR;
 import static org.sbot.commands.interactions.Interactions.interactionId;
 import static org.sbot.commands.interactions.SelectEditInteraction.*;
-import static org.sbot.entities.settings.ServerSettings.PRIVATE_SERVER;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
 import static org.sbot.entities.alerts.Alert.Type.*;
 import static org.sbot.entities.alerts.AlertTest.*;
+import static org.sbot.entities.settings.ServerSettings.PRIVATE_SERVER;
 
 class SelectEditInteractionTest {
 
@@ -44,7 +45,7 @@ class SelectEditInteractionTest {
         assertThrows(NullPointerException.class, () -> SelectEditInteraction.updateMenuOf(null));
 
         // remainder, disabled
-        var alert = createTestAlertWithType(remainder).withListeningDateRepeat(null, (short) 0);
+        var alert = createTestAlertWithType(remainder).withListeningDateRepeat(NO_DATE, (short) 0);
         assertFalse(alert.isEnabled());
         var menu = SelectEditInteraction.updateMenuOf(alert);
         assertNotNull(menu);
@@ -68,7 +69,7 @@ class SelectEditInteractionTest {
         assertEquals(7, menu.getOptions().size());
 
         // range, disabled
-        alert = createTestAlertWithType(range).withListeningDateRepeat(null, (short) 0);
+        alert = createTestAlertWithType(range).withListeningDateRepeat(NO_DATE, (short) 0);
         alert = alert.withId(() ->  456L);
         assertFalse(alert.isEnabled());
         menu = SelectEditInteraction.updateMenuOf(alert);
@@ -111,7 +112,7 @@ class SelectEditInteractionTest {
         assertEquals(CHOICE_DELETE, menu.getOptions().get(11).getLabel());
 
         // trend, disabled
-        alert = createTestAlertWithType(trend).withListeningDateRepeat(null, (short) 0);
+        alert = createTestAlertWithType(trend).withListeningDateRepeat(NO_DATE, (short) 0);
         assertFalse(alert.isEnabled());
         menu = SelectEditInteraction.updateMenuOf(alert);
         assertNotNull(menu);

@@ -18,7 +18,6 @@ import org.sbot.utils.ArgumentValidator;
 import org.sbot.utils.Dates;
 
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,7 +31,8 @@ import static java.util.stream.Collectors.joining;
 import static net.dv8tion.jda.api.interactions.commands.OptionType.INTEGER;
 import static net.dv8tion.jda.api.interactions.commands.OptionType.STRING;
 import static org.sbot.commands.SecurityAccess.*;
-import static org.sbot.exchanges.Exchanges.SUPPORTED_EXCHANGES;
+import static org.sbot.exchanges.Exchange.BINANCE;
+import static org.sbot.exchanges.Exchange.EXCHANGES;
 import static org.sbot.utils.ArgumentValidator.*;
 
 public final class ListCommand extends CommandAdapter {
@@ -84,7 +84,7 @@ public final class ListCommand extends CommandAdapter {
     public void onCommand(@NotNull CommandContext context) {
         var arguments = arguments(context);
         LOGGER.debug("{} command - user {}, server {}, arguments {}", NAME, context.userId, context.serverId(), arguments);
-        ZonedDateTime now = Dates.nowUtc(context.clock());
+        var now = Dates.nowEpoch(context.clock());
 
         if(null != arguments.alertIds) {
             context.reply(arguments.alertIds.stream().map(alertId -> listOneAlert(context, now, alertId)).toList(), responseTtlSeconds);
@@ -133,9 +133,9 @@ public final class ListCommand extends CommandAdapter {
                     type = readType.apply(type);
                     offset = context.args.getLong(TYPE_ARGUMENT).map(ArgumentValidator::requirePositive);
                     type = readType.apply(type); // re-read if needed for string command
-                    tickerOrPair = context.args.getString(TICKER_PAIR_ARGUMENT).map(ArgumentValidator::requireTickerPairLength).map(String::toUpperCase).orElse(null);
+                    tickerOrPair = context.args.getString(TICKER_PAIR_ARGUMENT).map(ArgumentValidator::requireTickerPairLength).orElse(null);
                 } else if(!LIST_ALL.equals(selection)) {
-                    tickerOrPair = requireTickerPairLength(selection).toUpperCase();
+                    tickerOrPair = requireTickerPairLength(selection);
                 }
             }
         } else {
@@ -148,7 +148,7 @@ public final class ListCommand extends CommandAdapter {
         return new Arguments(null, type.orElse(null), selection, owner.orElse(null), tickerOrPair, offset.orElse(0L));
     }
 
-    private Message listOneAlert(@NotNull CommandContext context, @NotNull ZonedDateTime now, long alertId) {
+    private Message listOneAlert(@NotNull CommandContext context, long now, long alertId) {
         return securedAlertAccess(alertId, context, (alert, alertsDao) -> {
             if(sameUserOrAdmin(context, alert.userId)) {
                 return editableAlertMessage(context, now, alert, 0L, 0L);
@@ -158,14 +158,14 @@ public final class ListCommand extends CommandAdapter {
         });
     }
 
-    private List<Message> listByTickerOrPair(@NotNull CommandContext context, @NotNull ZonedDateTime now, @NotNull Arguments arguments) {
+    private List<Message> listByTickerOrPair(@NotNull CommandContext context, long now, @NotNull Arguments arguments) {
         var filter = isPrivateChannel(context) ?
                 SelectionFilter.ofUser(context.clientType, context.userId, arguments.type).withTickerOrPair(arguments.tickerOrPair) :
                 SelectionFilter.ofServer(context.clientType, context.serverId(), arguments.type).withTickerOrPair(arguments.tickerOrPair);
         return listAlerts(context, now, filter, arguments);
     }
 
-    private List<Message> listByOwnerAndPair(@NotNull CommandContext context, @NotNull ZonedDateTime now, @NotNull Arguments arguments) {
+    private List<Message> listByOwnerAndPair(@NotNull CommandContext context, long now, @NotNull Arguments arguments) {
         if(isPrivateChannel(context) && !sameUser(context, arguments.ownerId)) {
             return List.of(Message.of(embedBuilder(NAME, DENIED_COLOR, "You are not allowed to see alerts of members in a private channel")));
         }
@@ -175,7 +175,7 @@ public final class ListCommand extends CommandAdapter {
         return listAlerts(context, now, filter, arguments);
     }
 
-    private static List<Message> listAlerts(@NotNull CommandContext context, @NotNull ZonedDateTime now, @NotNull SelectionFilter filter, @NotNull Arguments arguments) {
+    private static List<Message> listAlerts(@NotNull CommandContext context, long now, @NotNull SelectionFilter filter, @NotNull Arguments arguments) {
         record AlertsTotal(@NotNull List<Alert> alerts, long total) {}
         var alertsTotal = context.transactional(txCtx -> {
             var dao = txCtx.alertsDao();
@@ -188,7 +188,7 @@ public final class ListCommand extends CommandAdapter {
     }
 
     // return list of message containing all the embeds (alerts, ordered) between each editable message that can contains only one alert embed
-    private static ArrayList<Message> alertMessages(@NotNull CommandContext context, @NotNull ZonedDateTime now, @NotNull Arguments arguments, @NotNull List<Alert> alerts, long total) {
+    private static ArrayList<Message> alertMessages(@NotNull CommandContext context, long now, @NotNull Arguments arguments, @NotNull List<Alert> alerts, long total) {
         boolean adminEditable = null != arguments.ownerId && isSpotBotAdmin(context);
         boolean editable = null != arguments.tickerOrPair || null != arguments.type;
         var messages = new ArrayList<Message>();
@@ -251,8 +251,18 @@ public final class ListCommand extends CommandAdapter {
                 Message.of(embedBuilder(" ", OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", zones.subList(2 * splitIndex, zones.size()))))));
     }
 
-    private static Message exchanges() {
-        return Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, "Available exchanges :\n\n" +//TODO add pairs
-                MarkdownUtil.quoteBlock("* " + String.join("\n* ", SUPPORTED_EXCHANGES))));
+    private static List<Message> exchanges() {
+        var pairs = new ArrayList<>(BINANCE.getPairs());
+        int splitIndex = pairs.size() / 7;
+
+        return List.of(Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, "Available exchanges :\n\n" +
+                MarkdownUtil.quoteBlock("* " + String.join("\n* ", EXCHANGES)))),
+                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(0, splitIndex))))),
+                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(splitIndex, 2 * splitIndex))))),
+                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(2 * splitIndex, 3 * splitIndex))))),
+                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(3 * splitIndex, 4 * splitIndex))))),
+                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(4 * splitIndex, 5 * splitIndex))))),
+                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(5 * splitIndex, 6 * splitIndex))))),
+                Message.of(embedBuilder(LIST_EXCHANGES, OK_COLOR, MarkdownUtil.quoteBlock(String.join(", ", pairs.subList(6 * splitIndex, pairs.size()))))));
     }
 }

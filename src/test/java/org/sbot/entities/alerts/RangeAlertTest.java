@@ -4,34 +4,36 @@ import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.MessageEmbed.Field;
 import org.junit.jupiter.api.Test;
-import org.sbot.entities.chart.Candlestick;
 import org.sbot.entities.chart.DatedPrice;
+import org.sbot.entities.chart.KLine;
+import org.sbot.entities.chart.KLineTest;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimal;
 
-import java.math.BigDecimal;
-import java.time.ZonedDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
 
-import static java.math.BigDecimal.*;
-import static java.time.ZonedDateTime.now;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.sbot.entities.alerts.Alert.*;
 import static org.sbot.entities.alerts.Alert.Type.range;
 import static org.sbot.entities.alerts.AlertTest.*;
 import static org.sbot.entities.alerts.RemainderAlert.REMAINDER_DEFAULT_REPEAT;
-import static org.sbot.services.MatchingService.MatchingAlert.MatchingStatus.*;
+import static org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus.*;
+import static org.sbot.utils.Dates.*;
 import static org.sbot.utils.DatesTest.nowUtc;
+import static org.sbot.utils.MutableDecimal.ImmutableDecimal.ZERO;
+import static org.sbot.utils.MutableDecimalTest.ONE;
+import static org.sbot.utils.MutableDecimalTest.TWO;
 
 public class RangeAlertTest {
 
     public static RangeAlert createTestRangeAlert() {
-        return new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
     @Test
@@ -42,465 +44,476 @@ public class RangeAlertTest {
 
     @Test
     void constructorCheck() {
-        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), null, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), NO_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // clientType not null
-        assertThrows(NullPointerException.class, () -> new RangeAlert(NEW_ALERT_ID, null, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        // prices not null
-        assertThrows(NullPointerException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, null, TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        assertThrows(NullPointerException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                null, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        assertThrows(NullPointerException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, null, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(NullPointerException.class, () -> new RangeAlert(NEW_ALERT_ID, null, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // null dates ok
-        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, null, null, null,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, NO_DATE, NO_DATE, NO_DATE,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // from date after to date
-        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_TO_DATE, TEST_FROM_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_TO_DATE, TEST_FROM_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // same dates
-        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_FROM_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_FROM_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // same from and to price
-        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_FROM_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertDoesNotThrow(() -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // from price above to price
-        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE.add(ONE), TEST_FROM_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE + 1, TEST_FROM_PRICE_SCALE, TEST_FROM_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // positive prices
-        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE.negate(), TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE.negate(), TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                -TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new RangeAlert(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, -TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
     }
 
     @Test
     void build() {
         RangeAlert alert = createTestRangeAlert();
 
-        assertNotNull(alert.build(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, null,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertNotNull(alert.build(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, NO_DATE,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
 
-        assertThrows(NullPointerException.class, () -> alert.build(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                null, null, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                MARGIN_DISABLED, REMAINDER_DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> alert.build(NEW_ALERT_ID, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                -1L, TEST_FROM_PRICE_SCALE, 0L, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                MARGIN_DISABLED, TEST_MARGIN_SCALE, REMAINDER_DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
     }
 
     @Test
     void match() {
-        assertThrows(NullPointerException.class, () -> createTestRangeAlert().match(null, null));
+        var pb1 = MutableDecimal.empty();
+        var pb2 = MutableDecimal.empty();
+        assertThrows(NullPointerException.class, () -> createTestRangeAlert().match(null, mock(), pb1, pb2));
+        assertThrows(NullPointerException.class, () -> createTestRangeAlert().match(mock(), mock(), pb1, null));
+        assertThrows(NullPointerException.class, () -> createTestRangeAlert().match(mock(), mock(), null, pb2));
 
         RangeAlert alert = createTestRangeAlert();
-        assertEquals(alert, alert.match(Collections.emptyList(), null).alert());
-        assertEquals(NOT_MATCHING, alert.match(Collections.emptyList(), null).status());
+        assertEquals(alert, alert.match(Collections.emptyList(), null, pb1, pb2).alert());
+        assertEquals(NOT_MATCHING, alert.match(Collections.emptyList(), null, pb1, pb2).status());
 
         // previousCandlestick null
         // datesInLimits true, priceInRange true -> MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
         alert = (RangeAlert) alert.withFromPrice(ONE).withToPrice(TWO).withMargin(ZERO);
-        ZonedDateTime now = nowUtc();
+        long now = nowUtc();
 
-        Candlestick candlestick = new Candlestick(now, now, ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        var kLine = KLineTest.of(now, now, 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
 
-        Candlestick candlestick2 = new Candlestick(now, now.plusMinutes(1L), TWO, TWO, TEN, TWO);
-        assertEquals(MATCHED, alert.match(List.of(candlestick2), null).status());
-        assertNotNull(alert.match(List.of(candlestick2), null).matchingCandlestick());
+        var kLine2 = KLineTest.of(now, plusMinutes(now, 1L), 2L, 2L, 10L, 2L);
+        assertEquals(MATCHED, alert.match(List.of(kLine2), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine2), null, pb1, pb2).matchingKLine());
 
-        Candlestick candlestick3 = new Candlestick(now.minusMinutes(2L), now.minusMinutes(1L), TEN, TEN, TEN, TWO.add(ONE));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick3), null).status());
-        assertNull(alert.match(List.of(candlestick3), null).matchingCandlestick());
+        var kLine3 = KLineTest.of(minusMinutes(now, 2L), minusMinutes(now, 1L), 10L, 10L, 10L, 3L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine3), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine3), null, pb1, pb2).matchingKLine());
 
-        assertEquals(candlestick, alert.match(List.of(candlestick, candlestick3, candlestick2), null).matchingCandlestick());
-        assertEquals(candlestick, alert.match(List.of(candlestick3, candlestick, candlestick2), null).matchingCandlestick());
-        assertEquals(candlestick2, alert.match(List.of(candlestick3, candlestick2), null).matchingCandlestick());
+        assertEquals(kLine, alert.match(List.of(kLine, kLine3, kLine2), null, pb1, pb2).matchingKLine());
+        assertEquals(kLine, alert.match(List.of(kLine3, kLine, kLine2), null, pb1, pb2).matchingKLine());
+        assertEquals(kLine2, alert.match(List.of(kLine3, kLine2), null, pb1, pb2).matchingKLine());
 
         // test newer candlestick, should ignore candlestick with same closeTime
-        candlestick3 = new Candlestick(now, now, TEN, TEN, TEN, TWO.add(ONE));
-        assertEquals(candlestick2, alert.match(List.of(candlestick3, candlestick, candlestick2), null).matchingCandlestick());
-        candlestick2 = new Candlestick(now, now, TWO, TWO, TEN, TWO);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick3, candlestick, candlestick2), null).status());
-        assertNull(alert.match(List.of(candlestick3, candlestick, candlestick2), null).matchingCandlestick());
+        kLine3 = KLineTest.of(now, now, 10L, 10L, 10L, 3L);
+        assertEquals(kLine2, alert.match(List.of(kLine3, kLine, kLine2), null, pb1, pb2).matchingKLine());
+        kLine2 = KLineTest.of(now, now, 2L, 2L, 10L, 2L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine3, kLine, kLine2), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine3, kLine, kLine2), null, pb1, pb2).matchingKLine());
 
         // previousCandlestick null
         // datesInLimits true, priceInRange true, listeningDate < openTime -> NOT_MATCHED
-        candlestick = new Candlestick(alert.listeningDate, now, ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        candlestick = new Candlestick(alert.listeningDate.plusMinutes(3L), now, ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        candlestick = new Candlestick(alert.listeningDate.minusSeconds(1L), now, ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        candlestick = new Candlestick(alert.listeningDate.minusMinutes(3L), now, ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
+        kLine = KLineTest.of(alert.listeningDate, now, 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        kLine = KLineTest.of(plusMinutes(alert.listeningDate, 3L), now, 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        kLine = KLineTest.of(plusSeconds(alert.listeningDate, -1L), now, 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        kLine = KLineTest.of(minusMinutes(alert.listeningDate, 3L), now, 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
 
         // datesInLimits true, priceInRange false, priceCrossedRange true -> MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
-        alert = (RangeAlert) alert.withToPrice(BigDecimal.valueOf(6L)).withFromPrice(BigDecimal.valueOf(5L)).withMargin(ZERO);
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withToPrice(MutableDecimal.of(6L, (byte) 0)).withFromPrice(MutableDecimal.of(5L, (byte) 0)).withMargin(ZERO);
 
-        candlestick = new Candlestick(now, now, BigDecimal.valueOf(7L), BigDecimal.valueOf(7L), BigDecimal.valueOf(8L), BigDecimal.valueOf(7L));
-        candlestick2 = new Candlestick(now, now.plusMinutes(1L), BigDecimal.valueOf(3L), BigDecimal.valueOf(4L), BigDecimal.valueOf(4L), BigDecimal.valueOf(3L));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick2), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        assertNull(alert.match(List.of(candlestick2), null).matchingCandlestick());
-        assertEquals(MATCHED, alert.match(List.of(candlestick, candlestick2), null).status());
-        assertNotNull(alert.match(List.of(candlestick, candlestick2), null).matchingCandlestick());
+        kLine = KLineTest.of(now, now, 7L, 7L, 8L, 7L);
+        kLine2 = KLineTest.of(now, plusMinutes(now, 1L), 3L, 4L, 4L, 3L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine2), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        assertNull(alert.match(List.of(kLine2), null, pb1, pb2).matchingKLine());
+        assertEquals(MATCHED, alert.match(List.of(kLine, kLine2), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine, kLine2), null, pb1, pb2).matchingKLine());
 
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick2, candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick2, candlestick), null).matchingCandlestick());
-        candlestick2 = new Candlestick(now.minusMinutes(2L), now.minusMinutes(1L), BigDecimal.valueOf(3L), BigDecimal.valueOf(4L), BigDecimal.valueOf(4L), BigDecimal.valueOf(3L));
-        assertEquals(MATCHED, alert.match(List.of(candlestick2, candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick2, candlestick), null).matchingCandlestick());
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine2, kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine2, kLine), null, pb1, pb2).matchingKLine());
+        kLine2 = KLineTest.of(minusMinutes(now, 2L), minusMinutes(now, 1L), 3L, 4L, 4L, 3L);
+        assertEquals(MATCHED, alert.match(List.of(kLine2, kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine2, kLine), null, pb1, pb2).matchingKLine());
 
 
         // datesInLimits true, priceInRange false, priceCrossedRange false  margin false -> NOT_MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
-        alert = (RangeAlert) alert.withFromPrice(BigDecimal.valueOf(3L)).withToPrice(BigDecimal.valueOf(4L)).withMargin(ZERO);
-        candlestick = new Candlestick(now, now, BigDecimal.valueOf(7L), BigDecimal.valueOf(7L), BigDecimal.valueOf(8L), BigDecimal.valueOf(7L));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withFromPrice(MutableDecimal.of(3L, (byte) 0)).withToPrice(MutableDecimal.of(4L, (byte) 0)).withMargin(ZERO);
+        kLine = KLineTest.of(now, now, 7L, 7L, 8L, 7L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
         alert = (RangeAlert) alert.withMargin(TWO);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
 
         // datesInLimits true, priceInRange false, priceCrossedRange false  margin true -> MARGIN
-        alert = (RangeAlert) alert.withMargin(BigDecimal.valueOf(3L));
-        assertEquals(MARGIN, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        alert = (RangeAlert) alert.withMargin(MutableDecimal.of(3L, (byte) 0));
+        assertEquals(MARGIN, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
 
         alert = (RangeAlert) alert.withMargin(ZERO);
-        candlestick = new Candlestick(now, now, ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        kLine = KLineTest.of(now, now, 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
         alert = (RangeAlert) alert.withMargin(TWO);
-        assertEquals(MARGIN, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        assertEquals(MARGIN, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
 
         // datesInLimits false, priceInRange true -> NOT_MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
         alert = (RangeAlert) alert.withFromPrice(ONE).withToPrice(TWO).withMargin(ZERO);
-        candlestick = new Candlestick(now, now, ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(now.minusMinutes(1L));
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(now.plusMinutes(1L)); // ensure datesInLimits false
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(now.plusHours(1L));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(now);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        alert = (RangeAlert) alert.withToDate(now.plusSeconds(1L));
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withToDate(now.plusMinutes(1L));
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withToDate(now.minusMinutes(1L));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withToDate(now.minusHours(1L));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        kLine = KLineTest.of(now, now, 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(minusMinutes(now, 1L));
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(plusMinutes(now, 1L)); // ensure datesInLimits false
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(plusHours(now, 1L));
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(now);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        alert = (RangeAlert) alert.withToDate(plusSeconds(now, 1L));
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withToDate(plusMinutes(now, 1L));
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withToDate(minusMinutes(now, 1L));
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withToDate(plusHours(now, -1L));
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
 
         // datesInLimits false, priceInRange false, priceCrossedRange true -> NOT_MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
-        alert = (RangeAlert) alert.withToPrice(BigDecimal.valueOf(6L)).withFromPrice(BigDecimal.valueOf(5L)).withMargin(ZERO);
-        candlestick = new Candlestick(now, now, BigDecimal.valueOf(7L), BigDecimal.valueOf(7L), BigDecimal.valueOf(8L), BigDecimal.valueOf(7L));
-        candlestick2 = new Candlestick(now, now.plusMinutes(1L), BigDecimal.valueOf(3L), BigDecimal.valueOf(4L), BigDecimal.valueOf(4L), BigDecimal.valueOf(3L));
-        assertEquals(MATCHED, alert.match(List.of(candlestick, candlestick2), null).status());
-        assertNotNull(alert.match(List.of(candlestick, candlestick2), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(now.plusMinutes(2L)); // ensure datesInLimits false
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick, candlestick2), null).status());
-        assertNull(alert.match(List.of(candlestick, candlestick2), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(now.plusMinutes(1L).plusSeconds(1L));
-        assertEquals(MATCHED, alert.match(List.of(candlestick, candlestick2), null).status());
-        assertNotNull(alert.match(List.of(candlestick, candlestick2), null).matchingCandlestick());
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withToPrice(MutableDecimal.of(6L, (byte) 0)).withFromPrice(MutableDecimal.of(5L, (byte) 0)).withMargin(ZERO);
+        kLine = KLineTest.of(now, now, 7L, 7L, 8L, 7L);
+        kLine2 = KLineTest.of(now, plusMinutes(now, 1L), 3L, 4L, 4L, 3L);
+        assertEquals(MATCHED, alert.match(List.of(kLine, kLine2), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine, kLine2), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(plusMinutes(now, 2L)); // ensure datesInLimits false
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine, kLine2), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine, kLine2), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(plusSeconds(plusMinutes(now, 1L), 1L));
+        assertEquals(MATCHED, alert.match(List.of(kLine, kLine2), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine, kLine2), null, pb1, pb2).matchingKLine());
         alert = (RangeAlert) alert.withToDate(now);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick, candlestick2), null).status());
-        assertNull(alert.match(List.of(candlestick, candlestick2), null).matchingCandlestick());
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine, kLine2), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine, kLine2), null, pb1, pb2).matchingKLine());
 
         // datesInLimits false, priceInRange false, priceCrossedRange false  margin true -> NOT_MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
-        alert = (RangeAlert) alert.withFromPrice(BigDecimal.valueOf(3L)).withToPrice(BigDecimal.valueOf(4L));
-        candlestick = new Candlestick(now, now, BigDecimal.valueOf(7L), BigDecimal.valueOf(7L), BigDecimal.valueOf(8L), BigDecimal.valueOf(7L));
-        alert = (RangeAlert) alert.withMargin(BigDecimal.valueOf(3L));
-        assertEquals(MARGIN, alert.match(List.of(candlestick), null).status());
-        assertNotNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(now.plusMinutes(1L));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(now.minusMinutes(1L));
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        assertNull(alert.match(List.of(candlestick), null).matchingCandlestick());
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withFromPrice(MutableDecimal.of(3L, (byte) 0)).withToPrice(MutableDecimal.of(4L, (byte) 0));
+        kLine = KLineTest.of(now, now, 7L, 7L, 8L, 7L);
+        alert = (RangeAlert) alert.withMargin(MutableDecimal.of(3L, (byte) 0));
+        assertEquals(MARGIN, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNotNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(plusMinutes(now, 1L));
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(minusMinutes(now, 1L));
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        assertNull(alert.match(List.of(kLine), null, pb1, pb2).matchingKLine());
 
         // previousCandlestick provided
         // datesInLimits true, priceInRange true -> MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
         alert = (RangeAlert) alert.withFromPrice(ONE).withToPrice(TWO).withMargin(ZERO);
-        candlestick = new Candlestick(now, now, ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick), null).status());
-        Candlestick previousCandlestick = new Candlestick(now, now, ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), previousCandlestick).status());
-        previousCandlestick = new Candlestick(now.minusMinutes(2L), now.minusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick), previousCandlestick).status());
+        kLine = KLineTest.of(now, now, 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine), null, pb1, pb2).status());
+        KLine previousKLine = KLineTest.of(now, now, 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        previousKLine = KLineTest.of(minusMinutes(now, 2L), minusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
 
         // previousCandlestick provided
         // datesInLimits true, priceInRange false, priceCrossedRange true -> MATCHED
-        alert = (RangeAlert) alert.withFromDate(null).withToDate(null); // ensure datesInLimits true
-        alert = (RangeAlert) alert.withToPrice(BigDecimal.valueOf(6L)).withFromPrice(BigDecimal.valueOf(5L)).withMargin(ZERO);
+        alert = (RangeAlert) alert.withFromDate(NO_DATE).withToDate(NO_DATE); // ensure datesInLimits true
+        alert = (RangeAlert) alert.withToPrice(MutableDecimal.of(6L, (byte) 0)).withFromPrice(MutableDecimal.of(5L, (byte) 0)).withMargin(ZERO);
 
-        candlestick = new Candlestick(now, now, BigDecimal.valueOf(7L), BigDecimal.valueOf(7L), BigDecimal.valueOf(8L), BigDecimal.valueOf(7L));
-        candlestick2 = new Candlestick(now, now.plusMinutes(1L), BigDecimal.valueOf(3L), BigDecimal.valueOf(4L), BigDecimal.valueOf(4L), BigDecimal.valueOf(3L));
-        assertEquals(MATCHED, alert.match(List.of(candlestick, candlestick2), null).status());
-        previousCandlestick = new Candlestick(now, now.plusMinutes(3L), ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick, candlestick2), previousCandlestick).status());
-        previousCandlestick = new Candlestick(now.minusMinutes(2L), now.minusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick, candlestick2), previousCandlestick).status());
+        kLine = KLineTest.of(now, now, 7L, 7L, 8L, 7L);
+        kLine2 = KLineTest.of(now, plusMinutes(now, 1L), 3L, 4L, 4L, 3L);
+        assertEquals(MATCHED, alert.match(List.of(kLine, kLine2), null, pb1, pb2).status());
+        previousKLine = KLineTest.of(now, plusMinutes(now, 3L), 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine, kLine2), previousKLine, pb1, pb2).status());
+        previousKLine = KLineTest.of(minusMinutes(now, 2L), minusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine, kLine2), previousKLine, pb1, pb2).status());
 
         // previousCandlestick with openTime before listeningDate
         // datesInLimits true, priceInRange false, priceCrossedRange true -> MATCHED
-        candlestick2 = candlestick;
-        previousCandlestick = new Candlestick(alert.listeningDate, now.minusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick, candlestick2), previousCandlestick).status());
-        assertEquals(MATCHED, alert.match(List.of(candlestick), previousCandlestick).status());
-        previousCandlestick = new Candlestick(alert.listeningDate.minusSeconds(1L), now.minusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick, candlestick2), previousCandlestick).status());
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), previousCandlestick).status());
-        previousCandlestick = new Candlestick(alert.listeningDate.minusMinutes(1L), now.minusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick, candlestick2), previousCandlestick).status());
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), previousCandlestick).status());
-        previousCandlestick = new Candlestick(alert.listeningDate.plusMinutes(1L), now.minusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(MATCHED, alert.match(List.of(candlestick, candlestick2), previousCandlestick).status());
-        assertEquals(MATCHED, alert.match(List.of(candlestick), previousCandlestick).status());
+        kLine2 = kLine;
+        previousKLine = KLineTest.of(alert.listeningDate, minusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine, kLine2), previousKLine, pb1, pb2).status());
+        assertEquals(MATCHED, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        previousKLine = KLineTest.of(plusSeconds(alert.listeningDate, -1L), minusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine, kLine2), previousKLine, pb1, pb2).status());
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        previousKLine = KLineTest.of(minusMinutes(alert.listeningDate, 1L), minusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine, kLine2), previousKLine, pb1, pb2).status());
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        previousKLine = KLineTest.of(plusMinutes(alert.listeningDate, 1L), minusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(MATCHED, alert.match(List.of(kLine, kLine2), previousKLine, pb1, pb2).status());
+        assertEquals(MATCHED, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
 
         // previousCandlestick provided
         // datesInLimits true, priceInRange false, priceCrossedRange false  margin true -> MARGIN
-        alert = (RangeAlert) alert.withFromPrice(BigDecimal.valueOf(3L)).withToPrice(BigDecimal.valueOf(4L));
-        alert = (RangeAlert) alert.withMargin(BigDecimal.valueOf(3L));
-        candlestick = new Candlestick(now, now, ONE, ONE, ONE, ONE);
-        assertEquals(MARGIN, alert.match(List.of(candlestick), null).status());
-        previousCandlestick = new Candlestick(now, now.plusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), previousCandlestick).status());
-        previousCandlestick = new Candlestick(now.minusMinutes(2L), now.minusMinutes(1L), ONE, ONE, TWO, ONE);
-        assertEquals(MARGIN, alert.match(List.of(candlestick), previousCandlestick).status());
+        alert = (RangeAlert) alert.withFromPrice(MutableDecimal.of(3L, (byte) 0)).withToPrice(MutableDecimal.of(4L, (byte) 0));
+        alert = (RangeAlert) alert.withMargin(MutableDecimal.of(3L, (byte) 0));
+        kLine = KLineTest.of(now, now, 1L, 1L, 1L, 1L);
+        assertEquals(MARGIN, alert.match(List.of(kLine), null, pb1, pb2).status());
+        previousKLine = KLineTest.of(now, plusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        previousKLine = KLineTest.of(minusMinutes(now, 2L), minusMinutes(now, 1L), 1L, 1L, 2L, 1L);
+        assertEquals(MARGIN, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
 
         // datesInLimits true, priceInRange false, margin true, listeningDate < openTime -> NOT_MATCHED
-        candlestick = new Candlestick(alert.listeningDate, now, ONE, ONE, ONE, ONE);
-        assertEquals(MARGIN, alert.match(List.of(candlestick), previousCandlestick).status());
-        assertEquals(MARGIN, alert.match(List.of(candlestick), null).status());
-        candlestick = new Candlestick(alert.listeningDate.plusMinutes(3L), now, ONE, ONE, ONE, ONE);
-        assertEquals(MARGIN, alert.match(List.of(candlestick), previousCandlestick).status());
-        candlestick = new Candlestick(alert.listeningDate.minusSeconds(1L), now, ONE, ONE, ONE, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), previousCandlestick).status());
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), null).status());
-        candlestick = new Candlestick(alert.listeningDate.minusMinutes(3L), now, ONE, ONE, ONE, ONE);
-        assertEquals(NOT_MATCHING, alert.match(List.of(candlestick), previousCandlestick).status());
+        kLine = KLineTest.of(alert.listeningDate, now, 1L, 1L, 1L, 1L);
+        assertEquals(MARGIN, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        assertEquals(MARGIN, alert.match(List.of(kLine), null, pb1, pb2).status());
+        kLine = KLineTest.of(plusMinutes(alert.listeningDate, 3L), now, 1L, 1L, 1L, 1L);
+        assertEquals(MARGIN, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        kLine = KLineTest.of(plusSeconds(alert.listeningDate, -1L), now, 1L, 1L, 1L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), null, pb1, pb2).status());
+        kLine = KLineTest.of(minusMinutes(alert.listeningDate, 3L), now, 1L, 1L, 1L, 1L);
+        assertEquals(NOT_MATCHING, alert.match(List.of(kLine), previousKLine, pb1, pb2).status());
     }
 
     @Test
     void datesInLimits() {
-        ZonedDateTime closeTime = now();
-        Candlestick candlestick = new Candlestick(now().minusMinutes(1L), closeTime, TWO, TWO, TEN, ONE);
+        long closeTime = nowUtc();
+        var kLine = KLineTest.of(minusMinutes(nowUtc(), 1L), closeTime, 2L, 2L, 10L, 1L);
 
-        assertTrue(RangeAlert.datesInLimits(candlestick, null, null));
+        assertTrue(RangeAlert.datesInLimits(kLine, NO_DATE, NO_DATE));
 
         // close is before from date
-        assertTrue(RangeAlert.datesInLimits(candlestick, closeTime, null));
-        assertTrue(RangeAlert.datesInLimits(candlestick, closeTime.minusMinutes(1L), null));
-        assertFalse(RangeAlert.datesInLimits(candlestick, closeTime.plusMinutes(1L), null));
+        assertTrue(RangeAlert.datesInLimits(kLine, closeTime, NO_DATE));
+        assertTrue(RangeAlert.datesInLimits(kLine, minusMinutes(closeTime, 1L), NO_DATE));
+        assertFalse(RangeAlert.datesInLimits(kLine, plusMinutes(closeTime, 1L), NO_DATE));
 
         // close is strictly after to date
-        assertFalse(RangeAlert.datesInLimits(candlestick, null, closeTime));
-        assertTrue(RangeAlert.datesInLimits(candlestick, null, closeTime.plusSeconds(1L)));
-        assertTrue(RangeAlert.datesInLimits(candlestick, null, closeTime.plusMinutes(1L)));
-        assertFalse(RangeAlert.datesInLimits(candlestick, null, now().minusMinutes(1)));
+        assertFalse(RangeAlert.datesInLimits(kLine, NO_DATE, closeTime));
+        assertTrue(RangeAlert.datesInLimits(kLine, NO_DATE, plusSeconds(closeTime, 1L)));
+        assertTrue(RangeAlert.datesInLimits(kLine, NO_DATE, plusMinutes(closeTime, 1L)));
+        assertFalse(RangeAlert.datesInLimits(kLine, NO_DATE, minusMinutes(nowUtc(), 1)));
 
         // close is between from and to date
-        assertFalse(RangeAlert.datesInLimits(candlestick, closeTime, closeTime));
-        assertTrue(RangeAlert.datesInLimits(candlestick, closeTime, closeTime.plusSeconds(1L)));
-        assertTrue(RangeAlert.datesInLimits(candlestick, closeTime.minusMinutes(1L), closeTime.plusMinutes(1L)));
+        assertFalse(RangeAlert.datesInLimits(kLine, closeTime, closeTime));
+        assertTrue(RangeAlert.datesInLimits(kLine, closeTime, plusSeconds(closeTime, 1L)));
+        assertTrue(RangeAlert.datesInLimits(kLine, minusMinutes(closeTime, 1L), plusMinutes(closeTime, 1L)));
     }
 
     @Test
     void priceInRange() {
-        BigDecimal low = new BigDecimal(30L);
-        BigDecimal high = new BigDecimal(40L);
-        BigDecimal openClose = new BigDecimal(35L);
+        var low = MutableDecimal.of(30L, (byte) 0);
+        var high = MutableDecimal.of(40L, (byte) 0);
+        var openClose = MutableDecimal.of(35L, (byte) 0);
 
-        Candlestick candlestick = new Candlestick(
-                now(), now().plusHours(1L),
-                openClose, openClose,
-                high, low);
+        var kLine = KLineTest.of(
+                nowUtc(), plusHours(nowUtc(), 1L),
+                openClose.mantissa(), openClose.mantissa(),
+                high.mantissa(), low.mantissa());
 
-        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(null, null, null, null));
-        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(candlestick, low, high, null));
-        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(candlestick, low, null, ZERO));
-        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(candlestick, null, high, ZERO));
-        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(null, low, high, ZERO));
+        assertThrows(IllegalArgumentException.class, () -> RangeAlert.priceInRange(null, null, null, 0L, (byte) 0));
+        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(kLine, low, null, 0L, (byte) 0));
+        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(kLine, null, high, 0L, (byte) 0));
+        assertThrows(NullPointerException.class, () -> RangeAlert.priceInRange(null, low, high, 0L, (byte) 0));
+        assertThrows(IllegalArgumentException.class, () -> RangeAlert.priceInRange(kLine, high, high, 0L, (byte) 0));
+        assertThrows(IllegalArgumentException.class, () -> RangeAlert.priceInRange(kLine, low, low, 0L, (byte) 0));
 
         // prices in range
-        BigDecimal fromPrice = low;
-        BigDecimal toPrice = high;
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(1000L)));
+        var fromPrice = MutableDecimal.of(low.mantissa(), low.exp());
+        var toPrice = MutableDecimal.of(high.mantissa(), high.exp());
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1000L, (byte) 0));
 
         // prices inner range
-        fromPrice = low.subtract(ONE);
-        toPrice = high.add(ONE);
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(1000L)));
+        fromPrice.subtractRounded(1L, (byte) 0);
+        toPrice.addExact(1L, (byte) 0);
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1000L, (byte) 0));
 
         // prices over range
-        fromPrice = low.add(ONE);
-        toPrice = high.subtract(ONE);
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(1000L)));
+        fromPrice = MutableDecimal.of(low.mantissa(), low.exp());
+        fromPrice.addExact(1L, (byte) 0);
+        toPrice = MutableDecimal.of(high.mantissa(), high.exp());
+        toPrice.subtractRounded(1L, (byte) 0);
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1000L, (byte) 0));
 
         // low price out of range
-        fromPrice = low.add(ONE);
-        toPrice = high.add(ONE);
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(1000L)));
+        fromPrice = MutableDecimal.of(low.mantissa(), low.exp());
+        fromPrice.addExact(1L, (byte) 0);
+        toPrice = MutableDecimal.of(high.mantissa(), high.exp());
+        toPrice.addExact(1L, (byte) 0);
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1000L, (byte) 0));
 
         // high price out of range
-        fromPrice = low.subtract(ONE);
-        toPrice = high.subtract(ONE);
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(1000L)));
+        fromPrice = MutableDecimal.of(low.mantissa(), low.exp());
+        fromPrice.subtractRounded(1L, (byte) 0);
+        toPrice = MutableDecimal.of(high.mantissa(), high.exp());
+        toPrice.subtractRounded(1L, (byte) 0);
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1000L, (byte) 0));
 
         // low and high price below range
-        fromPrice = high.add(TEN);
-        toPrice = fromPrice.add(TEN);
-        assertFalse(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertFalse(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(9L)));
+        fromPrice = MutableDecimal.of(high.mantissa(), high.exp());
+        fromPrice.addExact(10L, (byte) 0);
+        toPrice = MutableDecimal.of(fromPrice.mantissa(), fromPrice.exp());
+        toPrice.addExact(10L, (byte) 0);
+        assertFalse(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertFalse(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 9L, (byte) 0));
         // low and high price below range with enough margin
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(10L)));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(1000L)));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 10L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1000L, (byte) 0));
 
         // low and high price above range
-        toPrice = low.subtract(TEN);
-        fromPrice = toPrice.subtract(TEN);
-        assertFalse(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertFalse(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(9L)));
+        toPrice = MutableDecimal.of(low.mantissa(), low.exp());
+        toPrice.subtractRounded(10L, (byte) 0);
+        fromPrice = MutableDecimal.of(toPrice.mantissa(), toPrice.exp());
+        fromPrice.subtractRounded(10L, (byte) 0);
+        assertFalse(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertFalse(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 9L, (byte) 0));
         // low and high price above range with enough margin
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(10L)));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, BigDecimal.valueOf(1000L)));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 10L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1000L, (byte) 0));
 
         // line range
-        fromPrice = low;
-        toPrice = fromPrice;
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        fromPrice = low.add(ONE); // in range
-        toPrice = fromPrice;
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        fromPrice = low.subtract(ONE); // above range
-        toPrice = fromPrice;
-        assertFalse(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ONE));
+        fromPrice.set(low.mantissa(), low.exp());
+        toPrice.set(low.mantissa(), low.exp());
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        fromPrice = MutableDecimal.of(low.mantissa(), low.exp());
+        fromPrice.addExact(1L, (byte) 0); // in range
+        toPrice.set(fromPrice.mantissa(), fromPrice.exp());
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        fromPrice = MutableDecimal.of(low.mantissa(), low.exp());
+        fromPrice.subtractRounded(1L, (byte) 0); // above range
+        toPrice.set(fromPrice.mantissa(), fromPrice.exp());
+        assertFalse(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1L, (byte) 0));
 
-        toPrice = high;
-        fromPrice = toPrice;
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        toPrice = high.subtract(ONE); // in range
-        fromPrice = toPrice;
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        toPrice = high.add(ONE); // below range
-        fromPrice = toPrice;
-        assertFalse(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ZERO));
-        assertTrue(RangeAlert.priceInRange(candlestick, fromPrice, toPrice, ONE));
+        toPrice.set(high.mantissa(), high.exp());
+        fromPrice.set(toPrice.mantissa(), toPrice.exp());
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        toPrice = MutableDecimal.of(high.mantissa(), high.exp());
+        toPrice.subtractRounded(1L, (byte) 0); // in range
+        fromPrice.set(toPrice.mantissa(), toPrice.exp());
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        toPrice = MutableDecimal.of(high.mantissa(), high.exp());
+        toPrice.addExact(1L, (byte) 0); // below range
+        fromPrice.set(toPrice.mantissa(), toPrice.exp());
+        assertFalse(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 0L, (byte) 0));
+        assertTrue(RangeAlert.priceInRange(kLine, fromPrice, toPrice, 1L, (byte) 0));
     }
 
     @Test
     void priceCrossedRange() {
 
-        BigDecimal fromPrice = new BigDecimal(30L);
-        BigDecimal toPrice = new BigDecimal(35L);
+        var fromPrice = MutableDecimal.of(30L, (byte) 0);
+        var fromPriceCopy = MutableDecimal.of(30L, (byte) 0);
+        var toPrice = MutableDecimal.of(35L, (byte) 0);
+        var toPriceCopy = MutableDecimal.of(35L, (byte) 0);
 
-        Function<BigDecimal, Candlestick> newCandle = price -> new Candlestick(
-                now(), now().plusHours(1L),
-                price.add(ONE), price.add(ONE),
-                price.add(TEN), price);
+        Function<Long, KLine> newKLine = price -> KLineTest.of(
+                nowUtc(), plusHours(nowUtc(), 1L),
+                price + 1L, price + 1L,
+                price + 10L, price);
 
         assertFalse(RangeAlert.priceCrossedRange(null, null, null, null));
 
         // prices are above the range
-        Candlestick current = newCandle.apply(toPrice.add(TEN));
-        Candlestick previous = newCandle.apply(toPrice.add(TWO));
+        KLine current = newKLine.apply(toPrice.mantissa() + 10L);
+        KLine previous = newKLine.apply(toPrice.mantissa() + 2L);
         assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, previous));
-        assertFalse(RangeAlert.priceCrossedRange(current, toPrice, toPrice, previous));
+        assertFalse(RangeAlert.priceCrossedRange(current, toPrice, toPriceCopy, previous));
 
         // prices are above the range since previous candlestick
-        current = newCandle.apply(toPrice.add(TEN));
-        previous = newCandle.apply(toPrice);
+        current = newKLine.apply(toPrice.mantissa() + 10L);
+        previous = newKLine.apply(toPrice.mantissa());
         assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, previous));
-        assertFalse(RangeAlert.priceCrossedRange(current, toPrice, toPrice, previous));
+        assertFalse(RangeAlert.priceCrossedRange(current, toPrice, toPriceCopy, previous));
 
         // prices crossed up the range since previous candlestick
-        current = newCandle.apply(toPrice.add(TEN));
-        previous = newCandle.apply(toPrice.subtract(ONE));
+        current = newKLine.apply(toPrice.mantissa() + 10L);
+        previous = newKLine.apply(toPrice.mantissa() - 1L);
         assertTrue(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, previous));
-        assertTrue(RangeAlert.priceCrossedRange(current, toPrice, toPrice, previous));
+        assertTrue(RangeAlert.priceCrossedRange(current, toPrice, toPriceCopy, previous));
         assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, null));
-        assertFalse(RangeAlert.priceCrossedRange(current, toPrice, toPrice, null));
+        assertFalse(RangeAlert.priceCrossedRange(current, toPrice, toPriceCopy, null));
 
-        newCandle = price -> new Candlestick(
-                now(), now().plusHours(1L),
-                price.add(ONE), price.add(ONE),
-                price, price.subtract(TEN));
+        newKLine = price -> KLineTest.of(
+                nowUtc(), plusHours(nowUtc(), 1L),
+                price + 1, price + 1,
+                price, price - 10);
 
         // prices are below the range
-        current = newCandle.apply(fromPrice.subtract(TEN));
-        previous = newCandle.apply(fromPrice.subtract(TWO));
+        current = newKLine.apply(fromPrice.mantissa() - 10L);
+        previous = newKLine.apply(fromPrice.mantissa() - 2L);
         assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, previous));
-        assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, fromPrice, previous));
+        assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, fromPriceCopy, previous));
 
         // prices are below the range since previous candlestick
-        current = newCandle.apply(fromPrice.subtract(TEN));
-        previous = newCandle.apply(fromPrice);
+        current = newKLine.apply(fromPrice.mantissa() - 10L);
+        previous = newKLine.apply(fromPrice.mantissa());
         assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, previous));
-        assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, fromPrice, previous));
+        assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, fromPriceCopy, previous));
 
         // prices crossed down the range since previous candlestick
-        current = newCandle.apply(fromPrice.subtract(TEN));
-        previous = newCandle.apply(fromPrice.add(ONE));
+        current = newKLine.apply(fromPrice.mantissa() - 10L);
+        previous = newKLine.apply(fromPrice.mantissa() + 1L);
         assertTrue(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, previous));
-        assertTrue(RangeAlert.priceCrossedRange(current, fromPrice, fromPrice, previous));
+        assertTrue(RangeAlert.priceCrossedRange(current, fromPrice, fromPriceCopy, previous));
         assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, toPrice, null));
-        assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, fromPrice, null));
+        assertFalse(RangeAlert.priceCrossedRange(current, fromPrice, fromPriceCopy, null));
     }
 
     @Test
     void asMessage() {
         var now = TEST_FROM_DATE;
         Alert alert = createTestRangeAlert().withId(() -> 456L);
-        ZonedDateTime closeTime = Dates.parse(Locale.US, null, mock(), "01/01/2000-00:03");
+        long closeTime = Dates.parse(Locale.US, null, mock(), "01/01/2000-00:03");
         DatedPrice previousClose = new DatedPrice(ONE, closeTime);
 
         assertThrows(NullPointerException.class, () -> alert.asMessage(null, null, now));
-        assertThrows(NullPointerException.class, () -> alert.asMessage(mock(), null, null));
+        assertThrows(IllegalArgumentException.class, () -> alert.asMessage(mock(), null, NO_DATE));
 
         EmbedBuilder embed = alert.asMessage(MATCHED, null, now);
         assertNotNull(embed);
@@ -519,26 +532,26 @@ public class RangeAlertTest {
         // with candlestick
         assertNotEquals(message, alert.asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString());
         assertTrue(alert.asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains("close"));
-        assertTrue(alert.asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains("" + closeTime.toEpochSecond()));
+        assertTrue(alert.asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains("" + closeTime / 1000));
         // disabled
         assertFalse(message.contains(DISABLED));
         assertFalse(message.contains(Dates.formatDiscordRelative(alert.lastTrigger)));
-        assertFalse(alert.withListeningDateRepeat(null, (short) 0)
+        assertFalse(alert.withListeningDateRepeat(NO_DATE, (short) 0)
                 .asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
         assertFalse(message.contains("SNOOZE until"));
-        assertFalse(alert.withListeningDateRepeat(now(), (short) 2).asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
-        assertFalse(alert.withListeningDateRepeat(now(), (short) 2).asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains("SNOOZE until"));
+        assertFalse(alert.withListeningDateRepeat(nowUtc(), (short) 2).asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
+        assertFalse(alert.withListeningDateRepeat(nowUtc(), (short) 2).asMessage(MATCHED, previousClose, now).getDescriptionBuilder().toString().contains("SNOOZE until"));
         // with dates
         assertTrue(embed.getFields().stream().map(Field::getName).anyMatch("from date"::equals));
         assertTrue(embed.getFields().stream().map(Field::getValue).anyMatch(v -> v.contains(Dates.formatDiscord(alert.fromDate))));
         assertTrue(embed.getFields().stream().map(Field::getValue).anyMatch(v -> v.contains(Dates.formatDiscordRelative(alert.fromDate))));
-        assertTrue(alert.withFromDate(null).asMessage(MATCHED, null, now)
+        assertTrue(alert.withFromDate(NO_DATE).asMessage(MATCHED, null, now)
                 .getFields().stream().map(Field::getName).noneMatch("from date"::equals));
 
         assertTrue(embed.getFields().stream().map(Field::getName).anyMatch("to date"::equals));
         assertTrue(embed.getFields().stream().map(Field::getValue).anyMatch(v -> v.contains(Dates.formatDiscord(alert.toDate))));
         assertTrue(embed.getFields().stream().map(Field::getValue).anyMatch(v -> v.contains(Dates.formatDiscordRelative(alert.toDate))));
-        assertTrue(alert.withToDate(null).asMessage(MATCHED, null, now)
+        assertTrue(alert.withToDate(NO_DATE).asMessage(MATCHED, null, now)
                 .getFields().stream().map(Field::getName).noneMatch("to date"::equals));
 
         // MARGIN
@@ -563,21 +576,21 @@ public class RangeAlertTest {
         assertTrue(message.contains("threshold"));
         // with candlestick
         assertNotEquals(message, alert.asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString());
-        assertTrue(alert.asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString().contains("" + closeTime.toEpochSecond()));
+        assertTrue(alert.asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString().contains("" + closeTime / 1000));
         // disabled
         assertFalse(message.contains(DISABLED));
         assertFalse(message.contains(Dates.formatDiscordRelative(alert.lastTrigger)));
-        assertFalse(alert.withListeningDateRepeat(null, (short) -1)
+        assertFalse(alert.withListeningDateRepeat(NO_DATE, (short) -1)
                 .asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
         assertFalse(message.contains("SNOOZE until"));
-        assertFalse(alert.withListeningDateRepeat(now(), (short) 2).asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
-        assertFalse(alert.withListeningDateRepeat(now(), (short) 2).asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString().contains("SNOOZE until"));
+        assertFalse(alert.withListeningDateRepeat(nowUtc(), (short) 2).asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
+        assertFalse(alert.withListeningDateRepeat(nowUtc(), (short) 2).asMessage(MARGIN, previousClose, now).getDescriptionBuilder().toString().contains("SNOOZE until"));
         // with dates
         assertTrue(embed.getFields().stream().map(Field::getName).anyMatch("from date"::equals));
-        assertTrue(alert.withFromDate(null).asMessage(MARGIN, null, now)
+        assertTrue(alert.withFromDate(NO_DATE).asMessage(MARGIN, null, now)
                 .getFields().stream().map(Field::getName).noneMatch("from date"::equals));
         assertTrue(embed.getFields().stream().map(Field::getName).anyMatch("to date"::equals));
-        assertTrue(alert.withToDate(null).asMessage(MARGIN, null, now)
+        assertTrue(alert.withToDate(NO_DATE).asMessage(MARGIN, null, now)
                 .getFields().stream().map(Field::getName).noneMatch("to date"::equals));
 
         // NOT MATCHING
@@ -600,33 +613,33 @@ public class RangeAlertTest {
         assertFalse(message.contains("threshold"));
         // with candlestick
         assertEquals(message, alert.asMessage(NOT_MATCHING, previousClose, TEST_FROM_DATE).getDescriptionBuilder().toString());
-        assertFalse(alert.asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + closeTime.toEpochSecond()));
+        assertFalse(alert.asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + closeTime / 1000));
         // disabled
         assertFalse(message.contains(DISABLED));
         assertTrue(message.contains(Dates.formatDiscordRelative(alert.lastTrigger)));
-        assertTrue(alert.withListeningDateRepeat(null, alert.repeat)
+        assertTrue(alert.withListeningDateRepeat(NO_DATE, alert.repeat)
                 .asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
-        assertTrue(alert.withListeningDateRepeat(null, (short) 0)
+        assertTrue(alert.withListeningDateRepeat(NO_DATE, (short) 0)
                 .asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
         assertFalse(message.contains("SNOOZE"));
 
-        assertFalse(alert.withListeningDateRepeat(now.plusMinutes(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
-        assertFalse(alert.withListeningDateRepeat(now.plusMinutes(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, TEST_TO_DATE).getDescriptionBuilder().toString().contains("delete"));
-        assertTrue(alert.withListeningDateRepeat(now.plusMinutes(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, TEST_TO_DATE.plusMinutes(11L)).getDescriptionBuilder().toString().contains("delete"));
-        assertTrue(alert.withListeningDateRepeat(now.plusMinutes(1L).plusSeconds(1L).plusNanos(1000000L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("SNOOZE"));
-        assertTrue(alert.withListeningDateRepeat(now.plusMinutes(1L).plusSeconds(1L).plusNanos(1000000L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + now.plusMinutes(1L).plusSeconds(1L).plusNanos(1000000L).toEpochSecond()));
-        assertTrue(alert.withListeningDateRepeat(now.plusMinutes(1L).plusSeconds(3L).plusNanos(1000000L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + now.plusMinutes(1L).plusSeconds(3L).plusNanos(1000000L).toEpochSecond()));
-        assertTrue(alert.withListeningDateRepeat(now.plusMinutes(25L).plusSeconds(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + now.plusMinutes(25L).plusSeconds(1L).toEpochSecond()));
-        assertTrue(alert.withListeningDateRepeat(now.plusHours(1L).plusSeconds(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + now.plusHours(1L).plusSeconds(1L).toEpochSecond()));
-        assertTrue(alert.withListeningDateRepeat(now.plusHours(1L).plusMinutes(1L).plusSeconds(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + now.plusHours(1L).plusMinutes(1L).plusSeconds(1L).toEpochSecond()));
-        assertTrue(alert.withListeningDateRepeat(now.plusHours(1L).plusMinutes(59L).plusSeconds(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + now.plusHours(1L).plusMinutes(59L).plusSeconds(1L).toEpochSecond()));
-        assertTrue(alert.withListeningDateRepeat(now.plusHours(3L).plusSeconds(1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + now.plusHours(3L).plusSeconds(1L).toEpochSecond()));
+        assertFalse(alert.withListeningDateRepeat(plusMinutes(now, 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains(DISABLED));
+        assertFalse(alert.withListeningDateRepeat(plusMinutes(now, 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, TEST_TO_DATE).getDescriptionBuilder().toString().contains("delete"));
+        assertTrue(alert.withListeningDateRepeat(plusMinutes(now, 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, plusMinutes(TEST_TO_DATE, 11L)).getDescriptionBuilder().toString().contains("delete"));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusMinutes(now, 1L), 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("SNOOZE"));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusMinutes(now, 1L), 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + plusSeconds(plusMinutes(now, 1L), 1L) / 1000));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusMinutes(now, 1L), 3L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + plusSeconds(plusMinutes(now, 1L), 3L) / 1000));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusMinutes(now, 25L), 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + plusSeconds(plusMinutes(now, 25L), 1L) / 1000));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusHours(now, 1L), 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + plusSeconds(plusHours(now, 1L), 1L) / 1000));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusMinutes(plusHours(now, 1L), 1L), 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + plusSeconds(plusMinutes(plusHours(now, 1L), 1L), 1L) / 1000));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusMinutes(plusHours(now, 1L), 59L), 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + plusSeconds(plusMinutes(plusHours(now, 1L), 59L), 1L) / 1000));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(plusHours(now, 3L), 1L), (short) 1).asMessage(NOT_MATCHING, previousClose, now).getDescriptionBuilder().toString().contains("" + plusSeconds(plusHours(now, 3L), 1L) / 1000));
         // with dates
         assertTrue(embed.getFields().stream().map(Field::getName).anyMatch("from date"::equals));
-        assertTrue(alert.withFromDate(null).asMessage(MARGIN, null, now)
+        assertTrue(alert.withFromDate(NO_DATE).asMessage(MARGIN, null, now)
                 .getFields().stream().map(Field::getName).noneMatch("from date"::equals));
         assertTrue(embed.getFields().stream().map(Field::getName).anyMatch("to date"::equals));
-        assertTrue(alert.withToDate(null).asMessage(MARGIN, null, now)
+        assertTrue(alert.withToDate(NO_DATE).asMessage(MARGIN, null, now)
                 .getFields().stream().map(Field::getName).noneMatch("to date"::equals));
     }
 }

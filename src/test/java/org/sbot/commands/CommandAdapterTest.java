@@ -30,6 +30,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.sbot.commands.CommandAdapter.*;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
 import static org.sbot.entities.alerts.Alert.PRIVATE_MESSAGES;
 import static org.sbot.entities.alerts.Alert.Type.remainder;
 import static org.sbot.entities.alerts.Alert.Type.trend;
@@ -362,9 +363,9 @@ public class CommandAdapterTest {
 
     @Test
     void createdAlertMessage() {
-        ZonedDateTime now = DatesTest.nowUtc();
+        long now = DatesTest.nowUtc();
         assertThrows(NullPointerException.class, () -> CommandAdapter.createdAlertMessage(null, now, mock()));
-        assertThrows(NullPointerException.class, () -> CommandAdapter.createdAlertMessage(mock(), null, mock()));
+        assertThrows(NullPointerException.class, () -> CommandAdapter.createdAlertMessage(mock(), NO_DATE, mock()));
         assertThrows(NullPointerException.class, () -> CommandAdapter.createdAlertMessage(mock(), now, null));
 
         var context = mock(CommandContext.class);
@@ -390,9 +391,9 @@ public class CommandAdapterTest {
 
     @Test
     void editableAlertMessage() {
-        ZonedDateTime now = DatesTest.nowUtc();
+        long now = DatesTest.nowUtc();
         assertThrows(NullPointerException.class, () -> CommandAdapter.editableAlertMessage(null, now, mock(), 0L, 0L));
-        assertThrows(NullPointerException.class, () -> CommandAdapter.editableAlertMessage(mock(), null, mock(), 0L, 0L));
+        assertThrows(NullPointerException.class, () -> CommandAdapter.editableAlertMessage(mock(), NO_DATE, mock(), 0L, 0L));
         assertThrows(NullPointerException.class, () -> CommandAdapter.editableAlertMessage(mock(), now, null, 0L, 0L));
 
         var context = mock(CommandContext.class);
@@ -407,9 +408,9 @@ public class CommandAdapterTest {
 
     @Test
     void decoratedAlertEmbed() {
-        ZonedDateTime now = DatesTest.nowUtc();
+        long now = DatesTest.nowUtc();
         assertThrows(NullPointerException.class, () -> CommandAdapter.decoratedAlertEmbed(null, now, mock(), 0L, 0L));
-        assertThrows(NullPointerException.class, () -> CommandAdapter.decoratedAlertEmbed(mock(), null, mock(), 0L, 0L));
+        assertThrows(NullPointerException.class, () -> CommandAdapter.decoratedAlertEmbed(mock(), NO_DATE, mock(), 0L, 0L));
         assertThrows(NullPointerException.class, () -> CommandAdapter.decoratedAlertEmbed(mock(), now, null, 0L, 0L));
 
         var context = mock(CommandContext.class);
@@ -427,9 +428,9 @@ public class CommandAdapterTest {
 
     @Test
     void alertEmbed() {
-        ZonedDateTime now = DatesTest.nowUtc();
+        long now = DatesTest.nowUtc();
         assertThrows(NullPointerException.class, () -> CommandAdapter.alertEmbed(null, now, mock()));
-        assertThrows(NullPointerException.class, () -> CommandAdapter.alertEmbed(mock(), null, mock()));
+        assertThrows(NullPointerException.class, () -> CommandAdapter.alertEmbed(mock(), NO_DATE, mock()));
         assertThrows(NullPointerException.class, () -> CommandAdapter.alertEmbed(mock(), now, null));
 
         var context = mock(CommandContext.class);

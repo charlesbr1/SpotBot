@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.sbot.services.context.TransactionalContext.DEFAULT_ISOLATION_LEVEL;
-import static org.sbot.services.dao.sql.jdbi.JDBIRepositoryTest.SQLITE_MEMORY_VOLATILE;
+import static org.sbot.services.dao.sql.jdbi.JDBIRepositoryTest.DB_URL_MEMORY_VOLATILE;
 
 class AbstractJDBITest {
 
@@ -61,7 +61,7 @@ class AbstractJDBITest {
 
     @Test
     void constructors() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var rowMapper = new RowMapperTest();
         assertDoesNotThrow(() -> new TestAbstractJDBI(new TestAbstractJDBI(repository, rowMapper), mock(JDBITransactionHandler.class)));
         verify(repository).registerRowMapper(eq(rowMapper));
@@ -80,7 +80,7 @@ class AbstractJDBITest {
 
     @Test
     void inTransaction() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var rowMapper = new RowMapperTest();
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, rowMapper), mock(JDBITransactionHandler.class));
         assertThrows(IllegalStateException.class, () -> abstractJdbi.inTransaction(v -> 1L));
@@ -94,7 +94,7 @@ class AbstractJDBITest {
 
     @Test
     void findOneLong() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
         var handle = transactionHandler.sync(repository.jdbi, h -> h);
@@ -112,7 +112,7 @@ class AbstractJDBITest {
 
     @Test
     void update() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
 
@@ -141,7 +141,7 @@ class AbstractJDBITest {
 
     @Test
     void query() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
 
@@ -159,7 +159,7 @@ class AbstractJDBITest {
 
     @Test
     void queryMap() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
         var type = new GenericType<Map<String, String>>() {};
@@ -180,7 +180,7 @@ class AbstractJDBITest {
 
     @Test
     void queryCollect() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
 
@@ -204,7 +204,7 @@ class AbstractJDBITest {
 
     @Test
     void queryOne() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
 
@@ -222,7 +222,7 @@ class AbstractJDBITest {
 
     @Test
     void queryOneLong() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
 
@@ -239,7 +239,7 @@ class AbstractJDBITest {
 
     @Test
     void fetch() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
         var streamConsumer = mock(Consumer.class);
@@ -259,7 +259,7 @@ class AbstractJDBITest {
 
     @Test
     void findOne() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
 
@@ -276,25 +276,8 @@ class AbstractJDBITest {
     }
 
     @Test
-    void findOneDateTime() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
-        var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
-        var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
-
-        assertThrows(NullPointerException.class, () -> abstractJdbi.findOneDateTime(null, emptyMap()));
-        assertThrows(NullPointerException.class, () -> abstractJdbi.findOneDateTime("sql", null));
-
-        doAnswer(a -> a.getArgument(1, Function.class).apply(mock(Handle.class)))
-                .when(transactionHandler).sync(eq(repository.jdbi), any());
-        doReturn(Optional.of(DatesTest.nowUtc())).when(repository).findOneDateTime(any(Handle.class), eq("sql"), anyMap());
-        assertDoesNotThrow(() -> abstractJdbi.findOneDateTime("sql", emptyMap()));
-        verify(transactionHandler).sync(eq(repository.jdbi), any());
-        verify(repository).findOneDateTime(any(Handle.class), eq("sql"), anyMap());
-    }
-
-    @Test
     void batchUpdates() {
-        var repository = spy(new JDBIRepository(SQLITE_MEMORY_VOLATILE));
+        var repository = spy(new JDBIRepository(DB_URL_MEMORY_VOLATILE));
         var transactionHandler = spy(new JDBITransactionHandler(DEFAULT_ISOLATION_LEVEL));
         var abstractJdbi = new TestAbstractJDBI(new TestAbstractJDBI(repository, new RowMapperTest()), transactionHandler);
 

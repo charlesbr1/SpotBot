@@ -9,12 +9,13 @@ import org.sbot.entities.alerts.Alert.Type;
 import org.sbot.entities.alerts.ClientType;
 import org.sbot.utils.ArgumentValidator;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimal;
+import org.sbot.utils.MutableDecimalParser;
 
-import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
@@ -43,9 +44,14 @@ public final class SlashArgumentReader implements ArgumentReader {
     }
 
     @Override
-    public Optional<BigDecimal> getNumber(@NotNull String fieldName) {
-        return getValue(fieldName, OptionMapping::getAsString,
-                number -> new BigDecimal(number.replaceFirst(",", ".")));
+    public Optional<MutableDecimal> getDecimal(@NotNull String fieldName) {
+        return getString(fieldName).map(number -> {
+            try {
+                return MutableDecimalParser.parse(number.strip().replace(',', '.'));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("Invalid decimal for " + fieldName + ": " + number, e);
+            }
+        });
     }
 
     @Override
@@ -54,13 +60,20 @@ public final class SlashArgumentReader implements ArgumentReader {
     }
 
     @Override
-    public Optional<ZonedDateTime> getDateTime(@NotNull Locale locale, @Nullable ZoneId timezone, @NotNull Clock clock, @NotNull String fieldName) {
-        return getValue(fieldName, OptionMapping::getAsString, date -> Dates.parse(locale, timezone, clock, date));
+    public Optional<Long> getDateTime(@NotNull Locale locale, @Nullable ZoneId timezone, @NotNull Clock clock, @NotNull String fieldName) {
+        return getString(fieldName).map(date -> {
+            try {
+                return Dates.parse(locale, timezone, clock, date);
+            } catch (DateTimeException e) {
+                throw new IllegalArgumentException("Malformed date time argument " + fieldName +
+                        "\nExpected format: " + Dates.DATE_TIME_FORMAT, e);
+            }
+        });
     }
 
     @Override
     public Optional<LocalDateTime> getLocalDateTime(@NotNull Locale locale, @NotNull String fieldName) {
-        return getValue(fieldName, OptionMapping::getAsString, date -> Dates.parseLocalDateTime(locale, date));
+        return getString(fieldName).map(date -> Dates.parseLocalDateTime(locale, date));
     }
 
     @Override

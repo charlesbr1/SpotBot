@@ -2,11 +2,9 @@ package org.sbot.utils;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.math.BigDecimal;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
-
-import static org.sbot.utils.MutableDecimal.ImmutableDecimal.ZERO;
+import static java.util.Objects.requireNonNull;
+import static org.sbot.utils.MutableDecimal.ImmutableDecimal.*;
+import static org.sbot.utils.MutableDecimal.Maths.digitLength;
 
 public interface Tickers {
 
@@ -20,30 +18,30 @@ public interface Tickers {
     }
 
     static String formatPrice(@NotNull MutableDecimal price, @NotNull String ticker) {
+        requireNonNull(ticker);
         if (price.compareTo(ZERO) == 0) {
             return "0 " + getSymbol(ticker);
         }
-        DecimalFormatSymbols symbols = new DecimalFormatSymbols();
-        symbols.setDecimalSeparator('.');
-        DecimalFormat decimalFormat = new DecimalFormat();
-        decimalFormat.setGroupingUsed(false);
-        decimalFormat.setDecimalFormatSymbols(symbols);
-        decimalFormat.setMinimumFractionDigits(0);
-        var priceBigDecimal = price.bigDecimal();
-        BigDecimal absPrice = priceBigDecimal.abs();
-        if (absPrice.compareTo(BigDecimal.TWO) > 0) { // 2 digits after the comma
-            decimalFormat.setMaximumFractionDigits(2);
-        } else if (absPrice.compareTo(BigDecimal.ONE) >= 0) { // 4 digits after the comma
-            decimalFormat.setMaximumFractionDigits(4);
-        } else { // 5 digits after the zeros after the comma
-            BigDecimal fractionalPart = absPrice.remainder(BigDecimal.ONE);
-            int nbZerosPlusOne = 0;
-            while (fractionalPart.compareTo(BigDecimal.ONE) < 0) {
-                fractionalPart = fractionalPart.multiply(BigDecimal.TEN);
-                nbZerosPlusOne++;
+        MutableDecimal number = price.copy();
+
+        if(number.exp < 1) { // decimals after the comma
+            int maximumFractionDigits = 5; // default 5 digits after the zeros after the comma
+            if (number.compareAbsTo(TWO) > 0) { // 2 digits after the comma
+                maximumFractionDigits = 2;
+            } else if (number.compareAbsTo(ONE) >= 0) { // 4 digits after the comma
+                maximumFractionDigits = 4;
             }
-            decimalFormat.setMaximumFractionDigits(Math.min(16, nbZerosPlusOne + 4));
+            if (number.exp < -maximumFractionDigits) {
+                var delta = Math.min(digitLength(number.mantissa), -number.exp) - maximumFractionDigits;
+                if(delta > 0) {
+                    number.roundHalfUp(delta);
+                }
+            }
         }
-        return decimalFormat.format(priceBigDecimal) + ' ' + getSymbol(ticker);
+
+        StringBuilder sb = new StringBuilder();
+        number.shrinkMantissa();
+        number.toPlainString(sb);
+        return sb.append(' ').append(getSymbol(ticker)).toString();
     }
 }

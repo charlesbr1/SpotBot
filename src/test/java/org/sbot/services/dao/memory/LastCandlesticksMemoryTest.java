@@ -4,12 +4,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.Arguments;
 import org.sbot.exchanges.binance.BinanceClient;
 import org.sbot.services.dao.LastCandlesticksDaoTest;
-import org.sbot.services.dao.memory.LastCandlesticksMemory.LastCandlestickId;
+import org.sbot.entities.chart.KLine;
 
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class LastCandlesticksMemoryTest extends LastCandlesticksDaoTest {
 
@@ -18,11 +17,20 @@ class LastCandlesticksMemoryTest extends LastCandlesticksDaoTest {
     }
 
     @Test
-    void lastCandlestickId() {
-        assertDoesNotThrow(() -> LastCandlestickId.id(BinanceClient.NAME, "ETH/USD"));
-        assertThrows(NullPointerException.class, () -> LastCandlestickId.id(BinanceClient.NAME, null));
-        assertThrows(NullPointerException.class, () -> LastCandlestickId.id(null, "ETH/USD"));
-        assertThrows(IllegalArgumentException.class, () -> LastCandlestickId.id("bad exchange", "ETH/USD"));
-        assertThrows(IllegalArgumentException.class, () -> LastCandlestickId.id(BinanceClient.NAME, "pair"));
+    void retainsItsOwnCopyOfAReusableCandlestick() {
+        var dao = new LastCandlesticksMemory();
+        var source = KLine.empty();
+        source.closeTime(10L);
+        dao.setLastCandlestick(BinanceClient.NAME, "ETH/USD", source);
+
+        source.closeTime(20L);
+        assertEquals(10L, dao.getLastCandlestickCloseTime(BinanceClient.NAME, "ETH/USD").orElseThrow());
+        dao.updateLastCandlestick(BinanceClient.NAME, "ETH/USD", source);
+        source.closeTime(30L);
+
+        var read = dao.getLastCandlestick(BinanceClient.NAME, "ETH/USD").orElseThrow();
+        assertEquals(20L, read.closeTime());
+        read.closeTime(40L);
+        assertEquals(20L, dao.getLastCandlestickCloseTime(BinanceClient.NAME, "ETH/USD").orElseThrow());
     }
 }

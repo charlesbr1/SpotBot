@@ -3,3 +3,9 @@
 /target/
 /.idea/
 /logs/
+/.gradle/
+/build/
+/db/
+/*.db
+/*.db-*
+/hs_err_pid*.log

@@ -4,21 +4,22 @@ import net.dv8tion.jda.api.EmbedBuilder;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.sbot.entities.chart.Candlestick;
 import org.sbot.entities.chart.DatedPrice;
-import org.sbot.services.MatchingService.MatchingAlert.MatchingStatus;
+import org.sbot.entities.chart.KLine;
+import org.sbot.entities.chart.KLineTest;
+import org.sbot.exchanges.Exchange;
+import org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus;
 import org.sbot.utils.Dates;
+import org.sbot.utils.MutableDecimal;
+import org.sbot.utils.MutableDecimalParser;
 
-import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Stream;
 
-import static java.math.BigDecimal.ONE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.sbot.entities.alerts.Alert.*;
 import static org.sbot.entities.alerts.Alert.Type.*;
@@ -26,10 +27,12 @@ import static org.sbot.entities.alerts.ClientType.DISCORD;
 import static org.sbot.entities.alerts.RangeAlertTest.createTestRangeAlert;
 import static org.sbot.entities.alerts.RemainderAlertTest.createTestRemainderAlert;
 import static org.sbot.entities.alerts.TrendAlertTest.createTestTrendAlert;
-import static org.sbot.exchanges.Exchanges.SUPPORTED_EXCHANGES;
-import static org.sbot.services.MatchingService.MatchingAlert.MatchingStatus.NOT_MATCHING;
 import static org.sbot.services.dao.AlertsDaoTest.assertDeepEquals;
+import static org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus.NOT_MATCHING;
+import static org.sbot.utils.Dates.*;
 import static org.sbot.utils.DatesTest.nowUtc;
+import static org.sbot.utils.MutableDecimal.ImmutableDecimal.ZERO;
+import static org.sbot.utils.MutableDecimalTest.ONE;
 
 public class AlertTest {
 
@@ -37,31 +40,40 @@ public class AlertTest {
     public static final ClientType TEST_CLIENT_TYPE = DISCORD;
     public static final long TEST_USER_ID = 1234L;
     public static final long TEST_SERVER_ID = 4321L;
-    public static final String TEST_EXCHANGE = SUPPORTED_EXCHANGES.get(0);
+    public static final String TEST_EXCHANGE = Exchange.BINANCE.shortName;
     public static final String TEST_PAIR = "btc/usd";
     public static final String TEST_MESSAGE = "test message";
-    public static final BigDecimal TEST_FROM_PRICE = BigDecimal.valueOf(10L);
-    public static final BigDecimal TEST_TO_PRICE = BigDecimal.valueOf(20L);
-    public static final ZonedDateTime TEST_FROM_DATE = Dates.parse(Locale.US, null, Clock.systemUTC(), "01/01/2000-20:00");
-    public static final ZonedDateTime TEST_TO_DATE = TEST_FROM_DATE.plusDays(1L);
-    public static final ZonedDateTime TEST_LAST_TRIGGER = TEST_FROM_DATE.plusHours(1L);
-    public static final BigDecimal TEST_MARGIN = BigDecimal.TEN;
+    public static final long TEST_FROM_PRICE = 10L;
+    public static final byte TEST_FROM_PRICE_SCALE = (byte) 0;
+    public static final long TEST_TO_PRICE = 20L;
+    public static final byte TEST_TO_PRICE_SCALE = (byte) 0;
+    public static final long TEST_FROM_DATE = Dates.parse(Locale.US, null, Clock.systemUTC(), "01/01/2000-20:00");
+    public static final long TEST_TO_DATE = plusHours(TEST_FROM_DATE, 24L);
+    public static final long TEST_LAST_TRIGGER = plusHours(TEST_FROM_DATE, 1L);
+    public static final long TEST_MARGIN = 10L;
+    public static final byte TEST_MARGIN_SCALE = (byte) 0;
 
 
     private static final class TestAlert extends Alert {
 
-        TestAlert(long id, @NotNull Type type, @NotNull ClientType clientType, long userId, long serverId, @NotNull ZonedDateTime creationDate, @Nullable ZonedDateTime listeningDate, @NotNull String exchange, @NotNull String pair, @NotNull String message, @Nullable BigDecimal fromPrice, @Nullable BigDecimal toPrice, @Nullable ZonedDateTime fromDate, @Nullable ZonedDateTime toDate, @Nullable ZonedDateTime lastTrigger, @NotNull BigDecimal margin, short repeat, short snooze) {
-            super(id, type, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+        TestAlert(long id, @NotNull Type type, @NotNull ClientType clientType, long userId, long serverId, long creationDate, long listeningDate,
+                  @NotNull String exchange, @NotNull String pair, @NotNull String message,
+                  long fromPrice, byte fromPriceScale, long toPrice, byte toPriceScale,
+                  long fromDate, long toDate, long lastTrigger,
+                  long margin, byte marginScale, short repeat, short snooze) {
+            super(id, type, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
         }
         @NotNull
         @Override
-        protected TestAlert build(long id, @NotNull ClientType clientType, long userId, long serverId, @NotNull ZonedDateTime creationDate, @Nullable ZonedDateTime listeningDate, @NotNull String exchange, @NotNull String pair, @NotNull String message, BigDecimal fromPrice, BigDecimal toPrice, ZonedDateTime fromDate, ZonedDateTime toDate, ZonedDateTime lastTrigger, @NotNull BigDecimal margin, short repeat, short snooze) {
-            return new TestAlert(id, type, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+        protected TestAlert build(long id, @NotNull ClientType clientType, long userId, long serverId, long creationDate, long listeningDate, @NotNull String exchange, @NotNull String pair, @NotNull String message, long fromPrice, byte fromPriceScale, long toPrice, byte toPriceScale,
+                                  long fromDate, long toDate, long lastTrigger,
+                                  long margin, byte marginScale, short repeat, short snooze) {
+            return new TestAlert(id, type, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
         }
 
         @NotNull
         @Override
-        public EmbedBuilder asMessage(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, @NotNull ZonedDateTime now) {
+        public EmbedBuilder asMessage(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, long now) {
             return new EmbedBuilder().setDescription("TestAlert{" +
                     "id=" + id +
                     ", type=" + type +
@@ -79,51 +91,51 @@ public class AlertTest {
                     ", margin=" + margin +
                     ", repeat=" + repeat +
                     ", snooze=" + snooze +
-                    ", now=" + now.getYear() +
+                    ", now=" + now +
                     ", status =" + matchingStatus.name() + '}');
         }
     }
 
     public static Alert createTestAlert() {
-        return new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
-    public static Alert createTestAlertWithCreationDate(ZonedDateTime creationDate) {
+    public static Alert createTestAlertWithCreationDate(long creationDate) {
         return new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, creationDate, creationDate, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, creationDate,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, creationDate,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
     public static Alert createTestAlertWithType(Type type) {
-        return new TestAlert(NEW_ALERT_ID, type, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return new TestAlert(NEW_ALERT_ID, type, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
     public static Alert createTestAlertWithUserId(long userId) {
-        return new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, userId, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, userId, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
     public static Alert createTestAlertWithUserIdAndPair(long userId, String pair) {
-        return new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, userId, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, pair, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, userId, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, pair, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
     public static Alert createTestAlertWithUserIdAndPairType(long userId, String pair, @NotNull Type type) {
-        return new TestAlert(NEW_ALERT_ID, type, TEST_CLIENT_TYPE, userId, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, pair, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return new TestAlert(NEW_ALERT_ID, type, TEST_CLIENT_TYPE, userId, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, pair, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
     public static Alert createTestAlertWithExchangeAndPairAndType(String exchange, String pair, Type type) {
-        return new TestAlert(NEW_ALERT_ID, type, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, exchange, pair, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
+        return new TestAlert(NEW_ALERT_ID, type, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, exchange, pair, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS);
     }
 
     @Test
@@ -137,7 +149,7 @@ public class AlertTest {
         assertEquals(TEST_USER_ID, alert.userId);
         assertEquals(TEST_USER_ID, alert.getUserId());
         assertEquals(TEST_SERVER_ID, alert.serverId);
-        assertEquals(TEST_FROM_DATE.minusMinutes(1L), alert.creationDate);
+        assertEquals(minusMinutes(TEST_FROM_DATE, 1L), alert.creationDate);
         assertEquals(TEST_FROM_DATE, alert.listeningDate);
         assertEquals(TEST_EXCHANGE, alert.exchange);
         assertEquals(TEST_EXCHANGE, alert.getExchange());
@@ -158,83 +170,71 @@ public class AlertTest {
 
     @Test
     void constructorCheck() {
-        assertDoesNotThrow(() -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        assertDoesNotThrow(() -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), null, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertDoesNotThrow(() -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertDoesNotThrow(() -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), 0L, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // type not null
-        assertThrows(NullPointerException.class, () -> new TestAlert(NEW_ALERT_ID, null, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(NullPointerException.class, () -> new TestAlert(NEW_ALERT_ID, null, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // client type not null
-        assertThrows(NullPointerException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, null, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(NullPointerException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, null, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // creation date not null
-        assertThrows(NullPointerException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, null, TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, 0L, TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // known exchange
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, "bad exchange", TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, "bad exchange", TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // well formatted pair
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, "bad pair", TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, "bad pair", TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // message not null
-        assertThrows(NullPointerException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, null,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(NullPointerException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, null,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // message too long
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, "null".repeat(10000),
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        // price too long
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                new BigDecimal("123456789012345678901234567890"), TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, new BigDecimal("123456789012345678901234567890"), TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, "null".repeat(10000),
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // negative prices
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                new BigDecimal("-1"), TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, new BigDecimal("-2"), TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                -1L, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, -2L, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // creation date not in the future
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, nowUtc().plusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, plusMinutes(nowUtc(), 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // listening date before creationDate
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE, TEST_FROM_DATE.minusSeconds(1L), TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE, plusSeconds(TEST_FROM_DATE, -1L), TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // last trigger before creationDate
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_FROM_DATE.minusMinutes(1L).minusSeconds(1L),
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, plusSeconds(minusMinutes(TEST_FROM_DATE, 1L), -1L),
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
         // negative margin
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                BigDecimal.valueOf(-1L), DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
-
-        // margin too long
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                new BigDecimal("123456789012345678901"), DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                -1L, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS));
 
         // snooze strictly positive
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, (short) 0));
-        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
-                TEST_MARGIN, DEFAULT_REPEAT, (short) -1));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, (short) 0));
+        assertThrows(IllegalArgumentException.class, () -> new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, TEST_PAIR, TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, TEST_LAST_TRIGGER,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, (short) -1));
     }
 
     @Test
@@ -253,10 +253,13 @@ public class AlertTest {
         assertEquals(alert.pair, fieldsMap.get(Field.PAIR));
         assertEquals(alert.message, fieldsMap.get(Field.MESSAGE));
         assertEquals(alert.fromPrice, fieldsMap.get(Field.FROM_PRICE));
+        assertEquals(alert.fromPriceScale, fieldsMap.get(Field.FROM_PRICE_SCALE));
         assertEquals(alert.toPrice, fieldsMap.get(Field.TO_PRICE));
+        assertEquals(alert.toPriceScale, fieldsMap.get(Field.TO_PRICE_SCALE));
         assertEquals(alert.fromDate, fieldsMap.get(Field.FROM_DATE));
         assertEquals(alert.toDate, fieldsMap.get(Field.TO_DATE));
         assertEquals(alert.margin, fieldsMap.get(Field.MARGIN));
+        assertEquals(alert.marginScale, fieldsMap.get(Field.MARGIN_SCALE));
         assertEquals(alert.repeat, fieldsMap.get(Field.REPEAT));
         assertEquals(alert.snooze, fieldsMap.get(Field.SNOOZE));
     }
@@ -281,11 +284,12 @@ public class AlertTest {
 
     @Test
     void hasMargin() {
-        assertFalse(Alert.hasMargin(MARGIN_DISABLED));
-        assertFalse(Alert.hasMargin(MARGIN_DISABLED.subtract(BigDecimal.valueOf(1L))));
-        assertFalse(Alert.hasMargin(MARGIN_DISABLED.subtract(new BigDecimal("0.000001"))));
-        assertTrue(Alert.hasMargin(MARGIN_DISABLED.add(BigDecimal.valueOf(1L))));
-        assertTrue(Alert.hasMargin(MARGIN_DISABLED.add(new BigDecimal("0.000001"))));
+        assertTrue(createTestAlert().hasMargin());
+        assertThrows(IllegalArgumentException.class, () -> createTestAlert().withMargin(MutableDecimalParser.parse("-1")));
+        assertThrows(IllegalArgumentException.class, () -> createTestAlert().withMargin(MutableDecimalParser.parse("-0.000001")));
+        assertFalse(createTestAlert().withMargin(ZERO).hasMargin());
+        assertTrue(createTestAlert().withMargin(MutableDecimalParser.parse("0.000001")).hasMargin());
+        assertTrue(createTestAlert().withMargin(ONE).hasMargin());
     }
 
     @Test
@@ -293,91 +297,89 @@ public class AlertTest {
         var now = nowUtc();
         Alert alert = createTestAlert();
         assertTrue(alert.isEnabled());
-        assertFalse(alert.withListeningDateRepeat(null, alert.repeat).isEnabled());
-        assertTrue(alert.withListeningDateRepeat(now.plusSeconds(1L), alert.repeat).isEnabled());
+        assertFalse(alert.withListeningDateRepeat(NO_DATE, alert.repeat).isEnabled());
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(now, 1L), alert.repeat).isEnabled());
         assertTrue(alert.withListeningDateRepeat(now, alert.repeat).isEnabled());
-        assertTrue(alert.withListeningDateRepeat(now.minusMinutes(1L), alert.repeat).isEnabled());
-        assertTrue(alert.withListeningDateRepeat(now.plusMinutes(1L), alert.repeat).isEnabled());
+        assertTrue(alert.withListeningDateRepeat(minusMinutes(now, 1L), alert.repeat).isEnabled());
+        assertTrue(alert.withListeningDateRepeat(plusMinutes(now, 1L), alert.repeat).isEnabled());
     }
 
     @Test
     void inSnooze() {
-        assertThrows(NullPointerException.class, () -> createTestAlert().inSnooze(null));
-
         var now = nowUtc();
         Alert alert = createTestAlertWithType(trend);
-        assertFalse(alert.withListeningDateRepeat(null, alert.repeat).inSnooze(now));
+        assertFalse(alert.withListeningDateRepeat(NO_DATE, alert.repeat).inSnooze(now));
         assertFalse(alert.withListeningDateRepeat(now, alert.repeat).inSnooze(now));
-        assertFalse(alert.withListeningDateRepeat(now.minusMinutes(13L), alert.repeat).inSnooze(now));
-        assertTrue(alert.withListeningDateRepeat(now.plusSeconds(1L), alert.repeat).inSnooze(now));
-        assertTrue(alert.withListeningDateRepeat(now.plusMinutes(33L), alert.repeat).inSnooze(now));
+        assertFalse(alert.withListeningDateRepeat(minusMinutes(now, 13L), alert.repeat).inSnooze(now));
+        assertTrue(alert.withListeningDateRepeat(plusSeconds(now, 1L), alert.repeat).inSnooze(now));
+        assertTrue(alert.withListeningDateRepeat(plusMinutes(now, 33L), alert.repeat).inSnooze(now));
 
         for(var type : List.of(remainder, range)) {
-            alert = createTestAlertWithType(type).withFromDate(null);
-            assertFalse(alert.withListeningDateRepeat(null, alert.repeat).inSnooze(now));
+            alert = createTestAlertWithType(type).withFromDate(NO_DATE);
+            assertFalse(alert.withListeningDateRepeat(NO_DATE, alert.repeat).inSnooze(now));
             assertFalse(alert.withListeningDateRepeat(now, alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.minusMinutes(13L), alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.plusSeconds(1L), alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.plusMinutes(33L), alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(minusMinutes(now, 13L), alert.repeat).inSnooze(now));
+            assertEquals(type == range, alert.withListeningDateRepeat(plusSeconds(now, 1L), alert.repeat).inSnooze(now));
+            assertEquals(type == range, alert.withListeningDateRepeat(plusMinutes(now, 33L), alert.repeat).inSnooze(now));
 
-            alert = createTestAlertWithType(type).withFromDate(now.plusMinutes(44L));
-            assertFalse(alert.withListeningDateRepeat(null, alert.repeat).inSnooze(now));
+            alert = createTestAlertWithType(type).withFromDate(plusMinutes(now, 44L));
+            assertFalse(alert.withListeningDateRepeat(NO_DATE, alert.repeat).inSnooze(now));
             assertFalse(alert.withListeningDateRepeat(now, alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.minusMinutes(13L), alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.plusSeconds(1L), alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.plusMinutes(33L), alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(minusMinutes(now, 13L), alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(plusSeconds(now, 1L), alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(plusMinutes(now, 33L), alert.repeat).inSnooze(now));
 
             alert = createTestAlertWithType(type).withFromDate(now);
-            assertFalse(alert.withListeningDateRepeat(null, alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(NO_DATE, alert.repeat).inSnooze(now));
             assertFalse(alert.withListeningDateRepeat(now, alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.minusMinutes(13L), alert.repeat).inSnooze(now));
-            assertTrue(alert.withListeningDateRepeat(now.plusSeconds(1L), alert.repeat).inSnooze(now));
-            assertTrue(alert.withListeningDateRepeat(now.plusMinutes(33L), alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(minusMinutes(now, 13L), alert.repeat).inSnooze(now));
+            assertTrue(alert.withListeningDateRepeat(plusSeconds(now, 1L), alert.repeat).inSnooze(now));
+            assertTrue(alert.withListeningDateRepeat(plusMinutes(now, 33L), alert.repeat).inSnooze(now));
 
-            alert = createTestAlertWithType(type).withFromDate(now.plusSeconds(1L));
-            assertFalse(alert.withListeningDateRepeat(null, alert.repeat).inSnooze(now));
+            alert = createTestAlertWithType(type).withFromDate(plusSeconds(now, 1L));
+            assertFalse(alert.withListeningDateRepeat(NO_DATE, alert.repeat).inSnooze(now));
             assertFalse(alert.withListeningDateRepeat(now, alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.minusMinutes(13L), alert.repeat).inSnooze(now));
-            assertFalse(alert.withListeningDateRepeat(now.plusSeconds(1L), alert.repeat).inSnooze(now));
-            assertTrue(alert.withListeningDateRepeat(now.plusMinutes(33L), alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(minusMinutes(now, 13L), alert.repeat).inSnooze(now));
+            assertFalse(alert.withListeningDateRepeat(plusSeconds(now, 1L), alert.repeat).inSnooze(now));
+            assertTrue(alert.withListeningDateRepeat(plusMinutes(now, 33L), alert.repeat).inSnooze(now));
         }
     }
 
     @Test
     void isListenableCandleStick() {
         Alert alert = createTestAlert();
-        Candlestick candlestick = new Candlestick(TEST_FROM_DATE, TEST_FROM_DATE.plusHours(1L),
-                BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE);
-        assertTrue(alert.isListenableCandleStick(candlestick));
-        assertFalse(alert.withListeningDateRepeat(null, alert.repeat).isListenableCandleStick(candlestick));
+        KLine kLine = KLineTest.of(TEST_FROM_DATE, plusHours(TEST_FROM_DATE, 1L),
+                2L, 2L, 10L, 1L);
+        assertTrue(alert.isListenableKLine(kLine));
+        assertFalse(alert.withListeningDateRepeat(NO_DATE, alert.repeat).isListenableKLine(kLine));
 
-        candlestick = new Candlestick(TEST_FROM_DATE.minusSeconds(1L), TEST_FROM_DATE.plusHours(1L),
-                BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE);
-        assertFalse(alert.isListenableCandleStick(candlestick));
+        kLine = KLineTest.of(plusSeconds(TEST_FROM_DATE, -1L), plusHours(TEST_FROM_DATE, 1L),
+                2L, 2L, 10L, 1L);
+        assertFalse(alert.isListenableKLine(kLine));
 
-        candlestick = new Candlestick(TEST_FROM_DATE.plusSeconds(1L), TEST_FROM_DATE.plusHours(1L),
-                BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE);
-        assertTrue(alert.isListenableCandleStick(candlestick));
+        kLine = KLineTest.of(plusSeconds(TEST_FROM_DATE, 1L), plusHours(TEST_FROM_DATE, 1L),
+                2L, 2L, 10L, 1L);
+        assertTrue(alert.isListenableKLine(kLine));
 
-        candlestick = new Candlestick(TEST_FROM_DATE.plusMinutes(17L), TEST_FROM_DATE.plusHours(1L),
-                BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE);
-        assertTrue(alert.isListenableCandleStick(candlestick));
+        kLine = KLineTest.of(plusMinutes(TEST_FROM_DATE, 17L), plusHours(TEST_FROM_DATE, 1L),
+                2L, 2L, 10L, 1L);
+        assertTrue(alert.isListenableKLine(kLine));
     }
 
     @Test
     void filterListenableCandleStick() {
         Alert alert = createTestAlert();
-        assertNull(alert.filterListenableCandleStick(null));
-        assertEquals(3, Stream.of(new Candlestick(TEST_FROM_DATE, TEST_FROM_DATE.plusHours(1L),
-                BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE),
-                null, null,
-                new Candlestick(TEST_FROM_DATE.minusSeconds(1L), TEST_FROM_DATE.plusHours(1L),
-                        BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE),
-                new Candlestick(TEST_FROM_DATE.plusSeconds(1L), TEST_FROM_DATE.plusHours(1L),
-                        BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE),
-                new Candlestick(TEST_FROM_DATE.plusMinutes(17L), TEST_FROM_DATE.plusHours(1L),
-                        BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE))
-                .map(alert::filterListenableCandleStick)
+        assertNull(alert.filterListenableKLine(null));
+        assertEquals(3, Stream.of(KLineTest.of(TEST_FROM_DATE, plusHours(TEST_FROM_DATE, 1L),
+                                2L, 2L, 10L, 1L),
+                        null, null,
+                        KLineTest.of(plusSeconds(TEST_FROM_DATE, -1L), plusHours(TEST_FROM_DATE, 1L),
+                                2L, 2L, 10L, 1L),
+                        KLineTest.of(plusSeconds(TEST_FROM_DATE, 1L), plusHours(TEST_FROM_DATE, 1L),
+                                2L, 2L, 10L, 1L),
+                        KLineTest.of(plusMinutes(TEST_FROM_DATE, 17L), plusHours(TEST_FROM_DATE, 1L),
+                                2L, 2L, 10L, 1L))
+                .map(alert::filterListenableKLine)
                 .filter(Objects::nonNull).count());
     }
 
@@ -385,9 +387,9 @@ public class AlertTest {
     void getTicker2() {
         Alert alert = createTestAlert();
         assertEquals("USD", alert.getTicker2());
-        assertEquals("TEST", new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, TEST_FROM_DATE.minusMinutes(1L), TEST_FROM_DATE, TEST_EXCHANGE, "PAIR/TEST", TEST_MESSAGE,
-                TEST_FROM_PRICE, TEST_TO_PRICE, TEST_FROM_DATE, TEST_TO_DATE, null,
-                TEST_MARGIN, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS).getTicker2());
+        assertEquals("TEST", new TestAlert(NEW_ALERT_ID, TEST_TYPE, TEST_CLIENT_TYPE, TEST_USER_ID, TEST_SERVER_ID, minusMinutes(TEST_FROM_DATE, 1L), TEST_FROM_DATE, TEST_EXCHANGE, "PAIR/TEST", TEST_MESSAGE,
+                TEST_FROM_PRICE, TEST_FROM_PRICE_SCALE, TEST_TO_PRICE, TEST_TO_PRICE_SCALE, TEST_FROM_DATE, TEST_TO_DATE, 0L,
+                TEST_MARGIN, TEST_MARGIN_SCALE, DEFAULT_REPEAT, DEFAULT_SNOOZE_HOURS).getTicker2());
     }
 
     @Test
@@ -406,31 +408,33 @@ public class AlertTest {
     @Test
     void withFromPrice() {
         Alert alert = createTestAlert();
-        BigDecimal fromPrice = BigDecimal.valueOf(1234L);
-        assertEquals(fromPrice, alert.withFromPrice(fromPrice).fromPrice);
+        var fromPrice = MutableDecimalParser.parse("1234");
+        assertEquals(fromPrice.mantissa(), alert.withFromPrice(fromPrice).fromPrice);
+        assertEquals(fromPrice.exp(), alert.withFromPrice(fromPrice).fromPriceScale);
     }
 
     @Test
     void withToPrice() {
         Alert alert = createTestAlert();
-        BigDecimal toPrice = BigDecimal.valueOf(1234L);
-        assertEquals(toPrice, alert.withToPrice(toPrice).toPrice);
+        var toPrice = MutableDecimalParser.parse("1234");
+        assertEquals(toPrice.mantissa(), alert.withToPrice(toPrice).toPrice);
+        assertEquals(toPrice.exp(), alert.withToPrice(toPrice).toPriceScale);
     }
 
     @Test
     void withFromDate() {
         Alert alert = createTestAlert();
-        ZonedDateTime fromDate = nowUtc();
+        long fromDate = nowUtc();
         assertEquals(fromDate, alert.withFromDate(fromDate).fromDate);
-        assertNull(alert.withFromDate(null).fromDate);
+        assertEquals(NO_DATE, alert.withFromDate(NO_DATE).fromDate);
     }
 
     @Test
     void withToDate() {
         Alert alert = createTestAlert();
-        ZonedDateTime toDate = nowUtc();
+        long toDate = nowUtc();
         assertEquals(toDate, alert.withToDate(toDate).toDate);
-        assertNull(alert.withToDate(null).toDate);
+        assertEquals(NO_DATE, alert.withToDate(NO_DATE).toDate);
     }
 
     @Test
@@ -443,26 +447,27 @@ public class AlertTest {
     @Test
     void withMargin() {
         Alert alert = createTestAlert();
-        assertEquals(BigDecimal.ZERO, alert.withMargin(BigDecimal.ZERO).margin);
-        BigDecimal margin = BigDecimal.valueOf(1234L);
-        assertEquals(margin, alert.withMargin(margin).margin);
-        assertThrows(IllegalArgumentException.class, () -> alert.withMargin(BigDecimal.valueOf(-1L)));
+        assertEquals(ZERO.mantissa(), alert.withMargin(ZERO).margin);
+        var margin = MutableDecimalParser.parse("1234");
+        assertEquals(margin.mantissa(), alert.withMargin(margin).margin);
+        assertEquals(margin.exp(), alert.withMargin(margin).marginScale);
+        assertThrows(IllegalArgumentException.class, () -> alert.withMargin(MutableDecimal.of(-1L, (byte) 0)));
     }
 
     @Test
     void withLastTriggerMargin() {
         Alert alert = createTestAlert();
-        ZonedDateTime now = nowUtc();
-        assertEquals(BigDecimal.ZERO, alert.withLastTriggerMargin(now, BigDecimal.ZERO).margin);
-        assertEquals(now, alert.withLastTriggerMargin(now, BigDecimal.ZERO).lastTrigger);
-        assertNull(alert.withLastTriggerMargin(null, BigDecimal.ZERO).lastTrigger);
-        BigDecimal margin = BigDecimal.valueOf(1234L);
-        assertEquals(margin, alert.withLastTriggerMargin(now, margin).margin);
+        long now = nowUtc();
+        assertEquals(0L, alert.withLastTriggerMargin(now, ZERO).margin);
+        assertEquals(now, alert.withLastTriggerMargin(now, ZERO).lastTrigger);
+        assertEquals(NO_DATE, alert.withLastTriggerMargin(NO_DATE, ZERO).lastTrigger);
+        var margin = MutableDecimal.of(1234L, (byte) 0);
+        assertEquals(margin.mantissa(), alert.withLastTriggerMargin(now, margin).margin);
         assertThrows(NullPointerException.class, () -> alert.withLastTriggerMargin(now, null));
-        assertThrows(IllegalArgumentException.class, () -> alert.withLastTriggerMargin(now, BigDecimal.valueOf(-1L)));
+        assertThrows(IllegalArgumentException.class, () -> alert.withLastTriggerMargin(now, MutableDecimalParser.parse("-1")));
         assertDoesNotThrow(() -> alert.withLastTriggerMargin(now, ONE));
-        assertDoesNotThrow(() -> alert.withLastTriggerMargin(now.minusMinutes(1L), ONE));
-        assertThrows(IllegalArgumentException.class, () -> alert.withLastTriggerMargin(alert.creationDate.minusSeconds(1L), ONE));
+        assertDoesNotThrow(() -> alert.withLastTriggerMargin(minusMinutes(now, 1L), ONE));
+        assertThrows(IllegalArgumentException.class, () -> alert.withLastTriggerMargin(plusSeconds(alert.creationDate, -1L), ONE));
     }
 
     @Test
@@ -488,10 +493,10 @@ public class AlertTest {
     @Test
     void withListeningDateSnooze() {
         Alert alert = createTestAlert();
-        assertNull(alert.withListeningDateSnooze(null, (short) 1).listeningDate);
-        assertEquals(1, alert.withListeningDateSnooze(null, (short) 1).snooze);
+        assertEquals(NO_DATE, alert.withListeningDateSnooze(NO_DATE, (short) 1).listeningDate);
+        assertEquals(1, alert.withListeningDateSnooze(NO_DATE, (short) 1).snooze);
 
-        ZonedDateTime listeningDate = nowUtc();
+        long listeningDate = nowUtc();
         short snooze = 17;
         assertEquals(listeningDate, alert.withListeningDateSnooze(listeningDate, snooze).listeningDate);
         assertEquals(snooze, alert.withListeningDateSnooze(listeningDate, snooze).snooze);
@@ -500,10 +505,10 @@ public class AlertTest {
     @Test
     void withListeningDateRepeat() {
         Alert alert = createTestAlert();
-        assertNull(alert.withListeningDateRepeat(null, (short) 0).listeningDate);
-        assertEquals(0, alert.withListeningDateRepeat(null, (short) 0).repeat);
+        assertEquals(NO_DATE, alert.withListeningDateRepeat(NO_DATE, (short) 0).listeningDate);
+        assertEquals(0, alert.withListeningDateRepeat(NO_DATE, (short) 0).repeat);
 
-        ZonedDateTime listeningDate = nowUtc();
+        long listeningDate = nowUtc();
         short repeat = 1;
         assertEquals(listeningDate, alert.withListeningDateRepeat(listeningDate, repeat).listeningDate);
         assertEquals(repeat, alert.withListeningDateRepeat(listeningDate, repeat).repeat);
@@ -512,51 +517,52 @@ public class AlertTest {
     @Test
     void withListeningDateFromDate() {
         Alert alert = createTestAlert();
-        assertNull(alert.withListeningDateFromDate(null, null).listeningDate);
-        assertNull(alert.withListeningDateFromDate(null, null).fromDate);
+        assertEquals(NO_DATE, alert.withListeningDateFromDate(NO_DATE, NO_DATE).listeningDate);
+        assertEquals(NO_DATE, alert.withListeningDateFromDate(NO_DATE, NO_DATE).fromDate);
 
-        ZonedDateTime date = nowUtc();
-        assertEquals(date, alert.withListeningDateFromDate(date, null).listeningDate);
-        assertEquals(date, alert.withListeningDateFromDate(null, date).fromDate);
+        long date = nowUtc();
+        assertEquals(date, alert.withListeningDateFromDate(date, NO_DATE).listeningDate);
+        assertEquals(date, alert.withListeningDateFromDate(NO_DATE, date).fromDate);
     }
 
     @Test
     void withListeningDateLastTriggerMarginRepeat() {
         Alert alert = createTestAlert();
-        ZonedDateTime now = nowUtc();
-        assertNull(alert.withListeningDateLastTriggerMarginRepeat(null, now, BigDecimal.ZERO, (short) 0).listeningDate);
-        assertNull(alert.withListeningDateLastTriggerMarginRepeat(now, null, BigDecimal.ZERO, (short) 0).lastTrigger);
-        assertThrows(NullPointerException.class, () -> alert.withListeningDateLastTriggerMarginRepeat(now, null, null, (short) 0));
-        assertEquals(0, alert.withListeningDateLastTriggerMarginRepeat(now, null, BigDecimal.ZERO, (short) 0).repeat);
+        long now = nowUtc();
+        assertEquals(NO_DATE, alert.withListeningDateLastTriggerMarginRepeat(NO_DATE, now, ZERO, (short) 0).listeningDate);
+        assertEquals(NO_DATE, alert.withListeningDateLastTriggerMarginRepeat(now, NO_DATE, ZERO, (short) 0).lastTrigger);
+        assertThrows(NullPointerException.class, () -> alert.withListeningDateLastTriggerMarginRepeat(now, 0L, null, (short) 0));
+        assertEquals(0, alert.withListeningDateLastTriggerMarginRepeat(now, 0L, ZERO, (short) 0).repeat);
 
-        ZonedDateTime lastTrigger = now.minusMinutes(1L);
-        BigDecimal margin = BigDecimal.valueOf(120L);
+        long lastTrigger = minusMinutes(now, 1L);
+        var margin = MutableDecimal.of(120L, (byte) 0);
         short repeat = 1;
-        assertEquals(now.plusHours(3L), alert.withListeningDateLastTriggerMarginRepeat(now.plusHours(3L), lastTrigger, margin, repeat).listeningDate);
+        assertEquals(plusHours(now, 3L), alert.withListeningDateLastTriggerMarginRepeat(plusHours(now, 3L), lastTrigger, margin, repeat).listeningDate);
         assertEquals(lastTrigger, alert.withListeningDateLastTriggerMarginRepeat(now, lastTrigger, margin, repeat).lastTrigger);
-        assertEquals(margin, alert.withListeningDateLastTriggerMarginRepeat(now, lastTrigger, margin, repeat).margin);
+        assertEquals(margin.mantissa(), alert.withListeningDateLastTriggerMarginRepeat(now, lastTrigger, margin, repeat).margin);
+        assertEquals(margin.exp(), alert.withListeningDateLastTriggerMarginRepeat(now, lastTrigger, margin, repeat).marginScale);
         assertEquals(repeat, alert.withListeningDateLastTriggerMarginRepeat(now, lastTrigger, margin, repeat).repeat);
-        assertThrows(IllegalArgumentException.class, () -> alert.withListeningDateLastTriggerMarginRepeat(now, alert.creationDate.minusSeconds(1L), margin, repeat));
-        assertThrows(IllegalArgumentException.class, () -> alert.withListeningDateLastTriggerMarginRepeat(now, lastTrigger, BigDecimal.valueOf(-1L), repeat));
+        assertThrows(IllegalArgumentException.class, () -> alert.withListeningDateLastTriggerMarginRepeat(now, plusSeconds(alert.creationDate, -1L), margin, repeat));
+        assertThrows(IllegalArgumentException.class, () -> alert.withListeningDateLastTriggerMarginRepeat(now, lastTrigger, MutableDecimal.of(-1L, (byte) 0), repeat));
     }
 
     @Test
     void isNewerCandleStick() {
-        ZonedDateTime closeTime = nowUtc();
-        Candlestick candlestick = new Candlestick(nowUtc().minusMinutes(1L), closeTime,
-                BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, ONE);
+        long closeTime = nowUtc();
+        var kLine = KLineTest.of(minusMinutes(nowUtc(), 1L), closeTime,
+                2L, 2L, 10L, 1L);
 
-        assertThrows(NullPointerException.class, () -> Alert.isNewerCandleStick(null, candlestick));
-        assertTrue(Alert.isNewerCandleStick(candlestick, null));
-        assertFalse(Alert.isNewerCandleStick(candlestick, candlestick));
+        assertThrows(NullPointerException.class, () -> Alert.isNewerKLine(null, kLine));
+        assertTrue(Alert.isNewerKLine(kLine, null));
+        assertFalse(Alert.isNewerKLine(kLine, kLine));
 
-        Candlestick olderCandlestick = new Candlestick(candlestick.openTime().minusMinutes(2L), closeTime.minusMinutes(1L),
-                candlestick.open(), candlestick.close(), candlestick.high(), candlestick.low());
-        assertTrue(Alert.isNewerCandleStick(candlestick, olderCandlestick));
+        var olderKLine = KLineTest.of(minusMinutes(kLine.openTime(), 2L), minusMinutes(closeTime, 1L),
+                kLine.openValue(), kLine.closeValue(), kLine.highValue(), kLine.lowValue());
+        assertTrue(Alert.isNewerKLine(kLine, olderKLine));
 
-        Candlestick newerCandlestick = new Candlestick(candlestick.openTime(), closeTime.plusMinutes(1L),
-                candlestick.open(), candlestick.close(), candlestick.high(), candlestick.low());
-        assertFalse(Alert.isNewerCandleStick(candlestick, newerCandlestick));
+        var newerKLine = KLineTest.of(kLine.openTime(), plusMinutes(closeTime, 1L),
+                kLine.openValue(), kLine.closeValue(), kLine.highValue(), kLine.lowValue());
+        assertFalse(Alert.isNewerKLine(kLine, newerKLine));
     }
 
     @Test

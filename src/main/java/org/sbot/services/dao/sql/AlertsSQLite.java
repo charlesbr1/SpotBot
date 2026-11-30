@@ -15,10 +15,10 @@ import org.sbot.services.dao.BatchEntry;
 import org.sbot.services.dao.sql.jdbi.AbstractJDBI;
 import org.sbot.services.dao.sql.jdbi.JDBIRepository;
 import org.sbot.services.dao.sql.jdbi.JDBITransactionHandler;
+import org.sbot.utils.Dates;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -30,14 +30,12 @@ import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.*;
 import static org.sbot.entities.alerts.Alert.NEW_ALERT_ID;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
 import static org.sbot.entities.alerts.Alert.Type.range;
 import static org.sbot.entities.alerts.Alert.Type.remainder;
 import static org.sbot.services.dao.sql.AlertsSQLite.SQL.*;
 import static org.sbot.services.dao.sql.AlertsSQLite.SQL.Fields.*;
-import static org.sbot.utils.ArgumentValidator.requirePositive;
-import static org.sbot.utils.ArgumentValidator.requireStrictlyPositive;
-import static org.sbot.utils.Dates.parseUtcDateTime;
-import static org.sbot.utils.Dates.parseUtcDateTimeOrNull;
+import static org.sbot.utils.ArgumentValidator.*;
 
 public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
 
@@ -55,18 +53,24 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
             String SERVER_ID = "server_id";
             String EXCHANGE = "exchange";
             String PAIR = "pair";
-            String MESSAGE = "message";
             String LAST_TRIGGER = "last_trigger";
             String MARGIN = "margin";
+            String MARGIN_SCALE = "margin_scale";
             String REPEAT = "repeat";
             String SNOOZE = "snooze";
-            String FROM_PRICE = "from_price";
-            String TO_PRICE = "to_price";
             String FROM_DATE = "from_date";
             String TO_DATE = "to_date";
+            String FROM_PRICE = "from_price";
+            String FROM_PRICE_SCALE = "from_price_scale";
+            String TO_PRICE = "to_price";
+            String TO_PRICE_SCALE = "to_price_scale";
+            String MESSAGE = "message";
         }
 
         String NOW_MS_ARGUMENT = "nowMs";
+        String RANGE_END_AFTER_ARGUMENT = "rangeEndAfter";
+        String NOW_PLUS_ONE_SECOND_ARGUMENT = "nowPlusOneSecond";
+        String NOW_PLUS_DELTA_ARGUMENT = "nowPlusDelta";
         String PERIOD_MS_ARGUMENT = "periodMs";
         String EXPIRATION_DATE_ARGUMENT = "expirationDate";
         String TICKER_OR_PAIR_ARGUMENT = "tickerOrPair";
@@ -76,27 +80,30 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
 
         String CREATE_TABLE = """
                 CREATE TABLE IF NOT EXISTS alerts (
-                id INTEGER PRIMARY KEY,
-                creation_date INTEGER NOT NULL,
-                listening_date INTEGER,
-                type TEXT NOT NULL,
-                client_type TEXT NOT NULL,
-                user_id INTEGER NOT NULL,
-                server_id INTEGER NOT NULL,
-                exchange TEXT NOT NULL,
-                pair TEXT NOT NULL,
-                message TEXT NOT NULL,
-                last_trigger INTEGER,
-                margin TEXT NOT NULL,
-                repeat INTEGER NOT NULL,
-                snooze INTEGER NOT NULL,
-                from_price TEXT,
-                to_price TEXT,
-                from_date INTEGER,
-                to_date INTEGER,
+                id BIGINT PRIMARY KEY,
+                creation_date BIGINT NOT NULL,
+                listening_date BIGINT NOT NULL,
+                type VARCHAR(10) NOT NULL,
+                client_type VARCHAR(10) NOT NULL,
+                user_id BIGINT NOT NULL,
+                server_id BIGINT NOT NULL,
+                exchange VARCHAR(32) NOT NULL,
+                pair VARCHAR(%d) NOT NULL,
+                last_trigger BIGINT NOT NULL,
+                margin BIGINT NOT NULL,
+                margin_scale TINYINT NOT NULL,
+                repeat SMALLINT NOT NULL,
+                snooze SMALLINT NOT NULL,
+                from_date BIGINT NOT NULL,
+                to_date BIGINT NOT NULL,
+                from_price BIGINT NOT NULL,
+                from_price_scale TINYINT NOT NULL,
+                to_price BIGINT NOT NULL,
+                to_price_scale TINYINT NOT NULL,
+                message VARCHAR(210) NOT NULL,
                 FOREIGN KEY(user_id) REFERENCES user_settings(discord_user_id),
-                FOREIGN KEY(server_id) REFERENCES server_settings(discord_server_id)) STRICT
-                """;
+                FOREIGN KEY(server_id) REFERENCES server_settings(discord_server_id))
+                """.formatted(PAIR_MAX_LENGTH);
 
         String CREATE_ID_CLIENT_TYPE_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS alerts_id_client_type_index ON alerts (id, client_type)";
         String CREATE_USER_ID_CLIENT_TYPE_INDEX = "CREATE INDEX IF NOT EXISTS alerts_user_id_client_type_index ON alerts (user_id, client_type)";
@@ -109,20 +116,21 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
 
         String SELECT_MAX_ID = "SELECT MAX(id) FROM alerts";
         String SELECT_BY_ID_AND_CLIENT_TYPE = "SELECT * FROM alerts WHERE id=:id AND client_type=:client_type";
-        String SELECT_WITHOUT_MESSAGE_BY_ID_AND_CLIENT_TYPE = "SELECT id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,''AS message,last_trigger,margin,repeat,snooze,from_price,to_price,from_date,to_date FROM alerts WHERE id=:id AND client_type=:client_type";
+        String SELECT_WITHOUT_MESSAGE = "SELECT id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,last_trigger,margin,margin_scale,repeat,snooze,from_date,to_date,from_price,from_price_scale,to_price,to_price_scale,''AS message FROM alerts ";
+        String SELECT_WITHOUT_MESSAGE_BY_ID_AND_CLIENT_TYPE = SELECT_WITHOUT_MESSAGE + "WHERE id=:id AND client_type=:client_type";
         String SELECT_ID_MESSAGE_HAVING_ID_IN = "SELECT id,message FROM alerts WHERE id IN (<ids>)";
         String SELECT_USER_ID_BY_SERVER_ID_AND_CLIENT_TYPE = "SELECT user_id FROM alerts WHERE server_id=:server_id AND client_type=:client_type";
 
         String PAST_LISTENING_DATE_WITH_ACTIVE_RANGE =
-                "listening_date NOT NULL AND listening_date<=(:nowMs+1000) AND " +
-                "(type!='remainder' OR (from_date<(:nowMs+:periodMs))) AND " +
-                "(type!='range' OR (to_date IS NULL OR (to_date>:nowMs)))";
+                "listening_date!=" + NO_DATE + " AND listening_date<=:nowPlusOneSecond AND " +
+                "(type!='remainder' OR (from_date<(:nowPlusDelta))) AND " +
+                "(type!='range' OR (to_date=" + NO_DATE + " OR (to_date>:rangeEndAfter)))";
         String SELECT_WITHOUT_MESSAGE_BY_EXCHANGE_AND_PAIR_HAVING_PAST_LISTENING_DATE_WITH_ACTIVE_RANGE =
-                "SELECT id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,''AS message,last_trigger,margin,repeat,snooze,from_price,to_price,from_date,to_date FROM alerts " +
+                "SELECT id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,''AS message,last_trigger,margin,margin_scale,repeat,snooze,from_price,from_price_scale,to_price,to_price_scale,from_date,to_date FROM alerts " +
                 "WHERE exchange=:exchange AND pair=:pair AND " + PAST_LISTENING_DATE_WITH_ACTIVE_RANGE;
 
-        String SELECT_WITHOUT_MESSAGE_HAVING_REPEAT_NEGATIVE_AND_LAST_TRIGGER_BEFORE_OR_NULL_AND_CREATION_BEFORE = "SELECT id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,''AS message,last_trigger,margin,repeat,snooze,from_price,to_price,from_date,to_date FROM alerts WHERE repeat<0 AND ((last_trigger IS NOT NULL AND last_trigger<:expirationDate) OR (last_trigger IS NULL AND creation_date<:expirationDate))";
-        String SELECT_WITHOUT_MESSAGE_BY_TYPE_HAVING_TO_DATE_BEFORE = "SELECT id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,''AS message,last_trigger,margin,repeat,snooze,from_price,to_price,from_date,to_date FROM alerts WHERE type=:type AND to_date IS NOT NULL AND to_date<:expirationDate";
+        String SELECT_WITHOUT_MESSAGE_HAVING_REPEAT_NEGATIVE_AND_LAST_TRIGGER_BEFORE_OR_NULL_AND_CREATION_BEFORE = SELECT_WITHOUT_MESSAGE + "WHERE repeat<0 AND ((last_trigger!="+ NO_DATE + " AND last_trigger<:expirationDate) OR (last_trigger=" + NO_DATE + " AND creation_date<:expirationDate))";
+        String SELECT_WITHOUT_MESSAGE_BY_TYPE_HAVING_TO_DATE_BEFORE = SELECT_WITHOUT_MESSAGE + "WHERE type=:type AND to_date!=" + NO_DATE + " AND to_date<:expirationDate";
         String SELECT_PAIRS_EXCHANGES_HAVING_PAST_LISTENING_DATE_WITH_ACTIVE_RANGE =
                 "SELECT DISTINCT exchange,pair FROM alerts WHERE " + PAST_LISTENING_DATE_WITH_ACTIVE_RANGE;
         String COUNT_ALERTS_OF_SELECTION = "SELECT COUNT(*) FROM alerts WHERE ";
@@ -132,13 +140,13 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
         String DELETE_BY_ID = "DELETE FROM alerts WHERE id=:id";
         String DELETE_BY_ID_AND_CLIENT_TYPE = DELETE_BY_ID + " AND client_type=:client_type";
         String DELETE_BY_SELECTION = "DELETE FROM alerts WHERE ";
-        String INSERT_ALERT_FIELDS_MAPPING = "INSERT INTO alerts (id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,message,last_trigger,margin,repeat,snooze,from_price,to_price,from_date,to_date) " +
+        String INSERT_ALERT_FIELDS_MAPPING = "INSERT INTO alerts (id,creation_date,listening_date,type,client_type,user_id,server_id,exchange,pair,last_trigger,margin,margin_scale,repeat,snooze,from_date,to_date,from_price,from_price_scale,to_price,to_price_scale,message) " +
                 // using class field names arguments (like userId and not user_id), for direct alert mapping using query.bindFields, except for client_type
-                "VALUES (:id,:creationDate,:listeningDate,:type,:client_type,:userId,:serverId,:exchange,:pair,:message,:lastTrigger,:margin,:repeat,:snooze,:fromPrice,:toPrice,:fromDate,:toDate)";
+                "VALUES (:id,:creationDate,:listeningDate,:type,:client_type,:userId,:serverId,:exchange,:pair,:lastTrigger,:margin,:margin_scale,:repeat,:snooze,:fromDate,:toDate,:fromPrice,:from_price_scale,:toPrice,:to_price_scale,:message)";
         String UPDATE_ALERT_FIELDS_BY_ID = "UPDATE alerts SET {} WHERE id=:id";
         String UPDATE_ALERTS_SERVER_ID_OF_SELECTION = "UPDATE alerts SET server_id=:newServerId WHERE ";
-        String UPDATE_ALERT_SET_LAST_TRIGGER_MARGIN_ZERO = "UPDATE alerts SET last_trigger=:last_trigger,margin=0 WHERE id=:id";
-        String UPDATE_ALERT_SET_LISTENING_DATE_LAST_TRIGGER_NOW_MARGIN_ZERO_DECREMENT_REPEAT = "UPDATE alerts SET margin=0,last_trigger=:nowMs,listening_date=CASE WHEN repeat>0 THEN (3600000*snooze)+:nowMs ELSE null END,repeat=repeat-1 WHERE id=:id";
+        String UPDATE_ALERT_SET_LAST_TRIGGER_MARGIN_ZERO = "UPDATE alerts SET last_trigger=:last_trigger,margin=0,margin_scale=0 WHERE id=:id";
+        String UPDATE_ALERT_SET_LISTENING_DATE_LAST_TRIGGER_NOW_MARGIN_ZERO_DECREMENT_REPEAT = "UPDATE alerts SET margin=0,margin_scale=0,last_trigger=:nowMs,listening_date=CASE WHEN repeat>0 THEN (" + Dates.ONE_HOUR_MILLIS + "*snooze)+:nowMs ELSE " + NO_DATE + " END,repeat=repeat-1 WHERE id=:id";
     }
 
     // from jdbi SQL to Alert
@@ -150,28 +158,30 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
             var clientType = ClientType.SHORTNAMES.get(rs.getString(CLIENT_TYPE));
             long userId = rs.getLong(USER_ID);
             long serverId = rs.getLong(SERVER_ID);
-            var creationDate = parseUtcDateTime(rs.getTimestamp(CREATION_DATE))
-                    .orElseThrow(() -> new IllegalArgumentException("Missing field alert creation_date"));
-            var listeningDate = parseUtcDateTimeOrNull(rs.getTimestamp(LISTENING_DATE));
+            var creationDate = rs.getLong(CREATION_DATE);
+            var listeningDate = rs.getLong(LISTENING_DATE);
             var exchange = rs.getString(EXCHANGE);
             var pair = rs.getString(PAIR);
             var message = rs.getString(MESSAGE);
-            var fromDate = parseUtcDateTimeOrNull(rs.getTimestamp(FROM_DATE));
-            var lastTrigger = parseUtcDateTimeOrNull(rs.getTimestamp(LAST_TRIGGER));
+            var fromDate = rs.getLong(FROM_DATE);
+            var lastTrigger = rs.getLong(LAST_TRIGGER);
             short repeat = rs.getShort(REPEAT);
             short snooze = rs.getShort(SNOOZE);
 
             if(remainder == type) {
-                return new RemainderAlert(id, clientType, userId, serverId, creationDate, listeningDate, pair, message, requireNonNull(fromDate, "missing from_date on a remainder alert " + id), lastTrigger, repeat, snooze);
+                return new RemainderAlert(id, clientType, userId, serverId, creationDate, listeningDate, pair, message, fromDate, lastTrigger, repeat, snooze);
             }
-            var fromPrice = rs.getBigDecimal(FROM_PRICE);
-            var toPrice = rs.getBigDecimal(TO_PRICE);
-            var toDate = parseUtcDateTimeOrNull(rs.getTimestamp(TO_DATE));
-            var margin = rs.getBigDecimal(MARGIN);
+            var fromPrice = rs.getLong(FROM_PRICE);
+            var fromPriceScale = rs.getByte(FROM_PRICE_SCALE);
+            var toPrice = rs.getLong(TO_PRICE);
+            var toPriceScale = rs.getByte(TO_PRICE_SCALE);
+            var toDate = rs.getLong(TO_DATE);
+            var margin = rs.getLong(MARGIN);
+            var marginScale = rs.getByte(MARGIN_SCALE);
 
             return range == type ?
-                    new RangeAlert(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze) :
-                    new TrendAlert(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, requireNonNull(fromDate, "missing from_date on trend alert " + id), requireNonNull(toDate, "missing to_date on a trend alert " + id), lastTrigger, margin, repeat, snooze);
+                    new RangeAlert(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze) :
+                    new TrendAlert(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
         }
     }
 
@@ -179,6 +189,9 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
     private static void bindAlertFields(@NotNull Alert alert, @NotNull SqlStatement<?> query) {
         query.bindFields(requireNonNull(alert)); // this bind common public fields from class Alert
         query.bind(CLIENT_TYPE, alert.clientType.shortName);
+        query.bind(MARGIN_SCALE, alert.marginScale);
+        query.bind(FROM_PRICE_SCALE, alert.fromPriceScale);
+        query.bind(TO_PRICE_SCALE, alert.toPriceScale);
     }
 
     private final AtomicLong idGenerator;
@@ -202,6 +215,7 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
     @Override
     protected void setupTable(@NotNull Handle handle) {
         handle.execute(SQL.CREATE_TABLE);
+        ensureVarcharLength(handle, "alerts", PAIR, PAIR_MAX_LENGTH);
         handle.execute(SQL.CREATE_ID_CLIENT_TYPE_INDEX);
         handle.execute(SQL.CREATE_USER_ID_CLIENT_TYPE_INDEX);
         handle.execute(SQL.CREATE_SERVER_ID_CLIENT_TYPE_INDEX);
@@ -252,12 +266,12 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
             switch (field) {
                 case SERVER_ID ->       parameters.put(SERVER_ID, alert.serverId);
                 case LISTENING_DATE ->  parameters.put(LISTENING_DATE, alert.listeningDate);
-                case FROM_PRICE ->      parameters.put(FROM_PRICE, alert.fromPrice);
-                case TO_PRICE ->        parameters.put(TO_PRICE, alert.toPrice);
+                case FROM_PRICE ->      Objects.equals(parameters.put(FROM_PRICE, alert.fromPrice), parameters.put(FROM_PRICE_SCALE, alert.fromPriceScale));
+                case TO_PRICE ->        Objects.equals(parameters.put(TO_PRICE, alert.toPrice), parameters.put(TO_PRICE_SCALE, alert.toPriceScale));
                 case FROM_DATE ->       parameters.put(FROM_DATE, alert.fromDate);
                 case TO_DATE ->         parameters.put(TO_DATE, alert.toDate);
                 case MESSAGE ->         parameters.put(MESSAGE, alert.message);
-                case MARGIN ->          parameters.put(MARGIN, alert.margin);
+                case MARGIN ->          Objects.equals(parameters.put(MARGIN, alert.margin), parameters.put(MARGIN_SCALE, alert.marginScale));
                 case REPEAT ->          parameters.put(REPEAT, alert.repeat);
                 case SNOOZE ->          parameters.put(SNOOZE, alert.snooze);
             }
@@ -277,34 +291,32 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
     }
 
     @Override
-    public long fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(@NotNull String exchange, @NotNull String pair, @NotNull ZonedDateTime now, int checkPeriodMin, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
+    public long fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(@NotNull String exchange, @NotNull String pair, long now, long rangeEndAfter, int checkPeriodMin, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
         LOGGER.debug("fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange {} {} {} {}", exchange, pair, now, checkPeriodMin);
-        Long nowMs = now.toInstant().toEpochMilli();
         return fetch(SQL.SELECT_WITHOUT_MESSAGE_BY_EXCHANGE_AND_PAIR_HAVING_PAST_LISTENING_DATE_WITH_ACTIVE_RANGE,
-                Alert.class, Map.of(EXCHANGE, exchange, PAIR, pair, NOW_MS_ARGUMENT, nowMs, PERIOD_MS_ARGUMENT, 60_000L * Math.ceilDiv(requirePositive(checkPeriodMin), 2)), alertsConsumer);
+                Alert.class, Map.of(EXCHANGE, exchange, PAIR, pair, RANGE_END_AFTER_ARGUMENT, requireEpoch(rangeEndAfter), NOW_PLUS_ONE_SECOND_ARGUMENT, requireEpoch(now) + Dates.ONE_SECOND_MILLIS, NOW_PLUS_DELTA_ARGUMENT, now + (60_000L * Math.ceilDiv(requirePositive(checkPeriodMin), 2))), alertsConsumer);
     }
 
     @Override
-    public long fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(@NotNull ZonedDateTime expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
+    public long fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(long expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
         LOGGER.debug("fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore {}", expirationDate);
         return fetch(SQL.SELECT_WITHOUT_MESSAGE_HAVING_REPEAT_NEGATIVE_AND_LAST_TRIGGER_BEFORE_OR_NULL_AND_CREATION_BEFORE, Alert.class,
-                Map.of(EXPIRATION_DATE_ARGUMENT, expirationDate.toInstant().toEpochMilli()), alertsConsumer);
+                Map.of(EXPIRATION_DATE_ARGUMENT, requireEpoch(expirationDate)), alertsConsumer);
     }
 
     @Override
-    public long fetchAlertsWithoutMessageByTypeHavingToDateBefore(@NotNull Type type, @NotNull ZonedDateTime expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
+    public long fetchAlertsWithoutMessageByTypeHavingToDateBefore(@NotNull Type type, long expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer) {
         LOGGER.debug("fetchAlertsWithoutMessageByTypeHavingToDateBefore {} {}", type, expirationDate);
         return fetch(SQL.SELECT_WITHOUT_MESSAGE_BY_TYPE_HAVING_TO_DATE_BEFORE, Alert.class,
-                Map.of(TYPE, type, EXPIRATION_DATE_ARGUMENT, expirationDate.toInstant().toEpochMilli()), alertsConsumer);
+                Map.of(TYPE, type, EXPIRATION_DATE_ARGUMENT, requireEpoch(expirationDate)), alertsConsumer);
     }
 
     @Override
     @NotNull
-    public Map<String, Set<String>> getPairsByExchangesHavingPastListeningDateWithActiveRange(@NotNull ZonedDateTime now, int checkPeriodMin) {
+    public Map<String, Set<String>> getPairsByExchangesHavingPastListeningDateWithActiveRange(long now, int checkPeriodMin) {
         LOGGER.debug("getPairsByExchangesHavingPastListeningDateWithActiveRange {} {}", now, checkPeriodMin);
-        Long nowMs = now.toInstant().toEpochMilli();
         return queryCollect(SQL.SELECT_PAIRS_EXCHANGES_HAVING_PAST_LISTENING_DATE_WITH_ACTIVE_RANGE,
-                Map.of(NOW_MS_ARGUMENT, nowMs, PERIOD_MS_ARGUMENT, 60_000L * Math.ceilDiv(requirePositive(checkPeriodMin), 2)),
+                Map.of(RANGE_END_AFTER_ARGUMENT, requireEpoch(now), NOW_PLUS_ONE_SECOND_ARGUMENT, now + Dates.ONE_SECOND_MILLIS, NOW_PLUS_DELTA_ARGUMENT, now + (60_000L * Math.ceilDiv(requirePositive(checkPeriodMin), 2))),
                 groupingBy(
                         rowView -> rowView.getColumn(EXCHANGE, String.class),
                         mapping(rowView -> rowView.getColumn(PAIR, String.class), toSet())));
@@ -401,17 +413,17 @@ public final class AlertsSQLite extends AbstractJDBI implements AlertsDao {
     }
 
     @Override
-    public void matchedAlertBatchUpdates(@NotNull ZonedDateTime now, @NotNull Consumer<BatchEntry> updater) {
+    public void matchedAlertBatchUpdates(long now, @NotNull Consumer<BatchEntry> updater) {
         LOGGER.debug("matchedAlertBatchUpdates");
-        Long nowMs = now.toInstant().toEpochMilli();
-        batchUpdates(updater, SQL.UPDATE_ALERT_SET_LISTENING_DATE_LAST_TRIGGER_NOW_MARGIN_ZERO_DECREMENT_REPEAT, Map.of(NOW_MS_ARGUMENT, nowMs));
+        batchUpdates(updater, SQL.UPDATE_ALERT_SET_LISTENING_DATE_LAST_TRIGGER_NOW_MARGIN_ZERO_DECREMENT_REPEAT,
+                Map.of(NOW_MS_ARGUMENT, requireEpoch(now)));
     }
 
     @Override
-    public void marginAlertBatchUpdates(@NotNull ZonedDateTime now, @NotNull Consumer<BatchEntry> updater) {
+    public void marginAlertBatchUpdates(long now, @NotNull Consumer<BatchEntry> updater) {
         LOGGER.debug("marginAlertBatchUpdates");
-        Long nowMs = now.toInstant().toEpochMilli();
-        batchUpdates(updater, SQL.UPDATE_ALERT_SET_LAST_TRIGGER_MARGIN_ZERO, Map.of(LAST_TRIGGER, nowMs));
+        batchUpdates(updater, SQL.UPDATE_ALERT_SET_LAST_TRIGGER_MARGIN_ZERO,
+                Map.of(LAST_TRIGGER, requireEpoch(now)));
     }
 
     @Override

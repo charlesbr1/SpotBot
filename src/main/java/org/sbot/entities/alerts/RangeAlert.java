@@ -4,48 +4,48 @@ import net.dv8tion.jda.api.EmbedBuilder;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.sbot.entities.FieldParser;
-import org.sbot.entities.chart.Candlestick;
 import org.sbot.entities.chart.DatedPrice;
-import org.sbot.services.MatchingService.MatchingAlert;
-import org.sbot.services.MatchingService.MatchingAlert.MatchingStatus;
+import org.sbot.entities.chart.KLine;
+import org.sbot.services.matching.MatchingService.MatchingAlert;
+import org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus;
+import org.sbot.utils.MutableDecimal;
 
-import java.math.BigDecimal;
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 
 import static java.util.Objects.requireNonNull;
-import static org.sbot.utils.Tickers.getSymbol;
-import static org.sbot.services.MatchingService.MatchingAlert.MatchingStatus.*;
+import static org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus.*;
 import static org.sbot.utils.Dates.formatDiscord;
 import static org.sbot.utils.Dates.formatDiscordRelative;
+import static org.sbot.utils.Tickers.getSymbol;
 
 public final class RangeAlert extends Alert {
 
     public RangeAlert(long id, @NotNull ClientType clientType, long userId, long serverId,
-                      @NotNull ZonedDateTime creationDate, @Nullable ZonedDateTime listeningDate,
+                      long creationDate, long listeningDate,
                       @NotNull String exchange, @NotNull String pair, @NotNull String message,
-                      @NotNull BigDecimal fromPrice, @NotNull BigDecimal toPrice,
-                      @Nullable ZonedDateTime fromDate, @Nullable ZonedDateTime toDate,
-                      @Nullable ZonedDateTime lastTrigger, @NotNull BigDecimal margin, short repeat, short snooze) {
-        super(id, Type.range, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, requireNonNull(fromPrice), requireNonNull(toPrice),
-                fromDate, toDate, lastTrigger, margin, repeat, snooze);
-        checkArguments(fromPrice, toPrice, fromDate, toDate);
+                      long fromPrice, byte fromPriceScale, long toPrice, byte toPriceScale,
+                      long fromDate, long toDate,
+                      long lastTrigger, long margin, byte marginScale, short repeat, short snooze) {
+        super(id, Type.range, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message,
+                fromPrice, fromPriceScale, toPrice, toPriceScale,
+                fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
+        checkArguments(fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate);
     }
 
     public RangeAlert(@NotNull Map<FieldParser, Object> fields) {
         super(fields);
-        checkArguments(fromPrice, toPrice, fromDate, toDate);
+        checkArguments(fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate);
     }
 
-    private static void checkArguments(@NotNull BigDecimal fromPrice, @NotNull BigDecimal toPrice, @Nullable ZonedDateTime fromDate, @Nullable ZonedDateTime toDate) {
-        if(fromPrice.compareTo(toPrice) > 0) {
+    private static void checkArguments(long fromPrice, byte fromPriceScale, long toPrice, byte toPriceScale, long fromDate, long toDate) {
+        if(MutableDecimal.compareTo(fromPrice, fromPriceScale, toPrice, toPriceScale) > 0) {
             throw new IllegalArgumentException("from_price is higher than to_price");
         }
-        if(null != fromDate && null != toDate) {
-            if(fromDate.isAfter(toDate)) {
+        if(NO_DATE != fromDate && NO_DATE != toDate) {
+            if(fromDate > toDate) {
                 throw new IllegalArgumentException("from_date is after to_date");
-            } else if(fromDate.isEqual(toDate)) {
+            } else if(fromDate == toDate) {
                 throw new IllegalArgumentException("from_date and to_date can not be the same");
             }
         }
@@ -54,63 +54,100 @@ public final class RangeAlert extends Alert {
     @Override
     @NotNull
     protected RangeAlert build(long id, @NotNull ClientType clientType, long userId, long serverId,
-                            @NotNull ZonedDateTime creationDate, @Nullable ZonedDateTime listeningDate,
+                            long creationDate, long listeningDate,
                             @NotNull String exchange, @NotNull String pair, @NotNull String message,
-                            @NotNull BigDecimal fromPrice, @NotNull BigDecimal toPrice,
-                            @Nullable ZonedDateTime fromDate, @Nullable ZonedDateTime toDate,
-                            @Nullable ZonedDateTime lastTrigger, @NotNull BigDecimal margin, short repeat, short snooze) {
-        return new RangeAlert(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, toPrice, fromDate, toDate, lastTrigger, margin, repeat, snooze);
+                            long fromPrice, byte fromPriceScale, long toPrice, byte toPriceScale,
+                            long fromDate, long toDate,
+                            long lastTrigger, long margin, byte marginScale, short repeat, short snooze) {
+        return new RangeAlert(id, clientType, userId, serverId, creationDate, listeningDate, exchange, pair, message, fromPrice, fromPriceScale, toPrice, toPriceScale, fromDate, toDate, lastTrigger, margin, marginScale, repeat, snooze);
     }
 
     @NotNull
-    public MatchingAlert match(@NotNull List<Candlestick> candlesticks, @Nullable Candlestick previousCandlestick) {
-        for (Candlestick candlestick : candlesticks) {
-            if (isListenableCandleStick(candlestick) && isNewerCandleStick(candlestick, previousCandlestick)) {
-                if (datesInLimits(candlestick, fromDate, toDate)) {
-                    if (priceInRange(candlestick, fromPrice, toPrice, MARGIN_DISABLED) ||
-                            priceCrossedRange(candlestick, fromPrice, toPrice, filterListenableCandleStick(previousCandlestick))) {
-                        return new MatchingAlert(this, MATCHED, candlestick);
-                    } else if (priceInRange(candlestick, fromPrice, toPrice, margin)) {
-                        return new MatchingAlert(this, MARGIN, candlestick);
+    public MatchingAlert match(@NotNull List<KLine> kLines, @Nullable KLine previousKLine, @NotNull MutableDecimal fromPriceBuffer, @NotNull MutableDecimal toPriceBuffer) {
+        var match = findMatch(kLines, previousKLine, fromPriceBuffer, toPriceBuffer);
+        return null == match ? new MatchingAlert(this, NOT_MATCHING, null) : match;
+    }
+
+    @Nullable
+    public MatchingAlert findMatch(@NotNull List<KLine> kLines, @Nullable KLine previousKLine, @NotNull MutableDecimal fromPriceBuffer, @NotNull MutableDecimal toPriceBuffer) {
+        requireNonNull(fromPriceBuffer);
+        requireNonNull(toPriceBuffer);
+        for (int i = 0, count = kLines.size(); i < count; i++) {
+            KLine kLine = kLines.get(i);
+            if (isListenableKLine(kLine) && isNewerKLine(kLine, previousKLine)) {
+                if (datesInLimits(kLine, fromDate, toDate)) {
+                    fromPriceBuffer.set(fromPrice, fromPriceScale);
+                    toPriceBuffer.set(toPrice, toPriceScale);
+                    KLine previous = filterListenableKLine(previousKLine);
+                    if (priceInRange(kLine, fromPriceBuffer, toPriceBuffer, MARGIN_DISABLED, MARGIN_SCALE_DISABLED) ||
+                            (null != previous && datesInLimits(previous, fromDate, toDate) &&
+                                    priceCrossedRange(kLine, fromPriceBuffer, toPriceBuffer, previous))) {
+                        return new MatchingAlert(this, MATCHED, kLine);
+                    } else if (hasMargin() && priceInRange(kLine, fromPriceBuffer, toPriceBuffer, margin, marginScale)) {
+                        return new MatchingAlert(this, MARGIN, kLine);
                     }
                 }
-                previousCandlestick = candlestick;
+                previousKLine = kLine;
             }
         }
-        return new MatchingAlert(this, NOT_MATCHING, null);
+        return null;
     }
 
-    static boolean datesInLimits(@NotNull Candlestick candlestick, @Nullable ZonedDateTime fromDate, @Nullable ZonedDateTime toDate) {
-        return (null == fromDate || !fromDate.isAfter(candlestick.closeTime())) &&
-                (null == toDate || toDate.isAfter(candlestick.closeTime()));
+    static boolean datesInLimits(@NotNull KLine kLine, long fromDate, long toDate) {
+        return (NO_DATE == fromDate || fromDate <= kLine.closeTime()) &&
+                (NO_DATE == toDate || toDate > kLine.closeTime());
     }
 
-    static boolean priceInRange(@NotNull Candlestick candlestick, @NotNull BigDecimal low, @NotNull BigDecimal high, @NotNull BigDecimal margin) {
-        return candlestick.low().compareTo(high.add(margin)) <= 0 &&
-                candlestick.high().compareTo(low.subtract(margin)) >= 0;
+    static boolean priceInRange(@NotNull KLine kLine, @NotNull MutableDecimal low, @NotNull MutableDecimal high, long margin, byte marginScale) {
+        if(low == high) {
+            throw new IllegalArgumentException("Same low and high reference");
+        }
+        var savedValue = low.mantissa();
+        var savedScale = low.exp();
+        kLine.getLow(low).subtractRounded(margin, marginScale);
+        boolean inRange = high.compareTo(low) >= 0;
+        low.set(savedValue, savedScale);
+        if(inRange) {
+            savedValue = high.mantissa();
+            savedScale = high.exp();
+            kLine.getHigh(high).addRounded(margin, marginScale);
+            inRange = low.compareTo(high) <= 0;
+            high.set(savedValue, savedScale);
+        }
+        return inRange;
     }
 
-    static boolean priceCrossedRange(@NotNull Candlestick candlestick, @NotNull BigDecimal low, @NotNull BigDecimal high, @Nullable Candlestick previousCandlestick) {
-        return null != previousCandlestick &&
-                (previousCandlestick.low().compareTo(high) < 0 || candlestick.low().compareTo(high) <= 0) &&
-                (previousCandlestick.high().compareTo(low) > 0 || candlestick.high().compareTo(low) >= 0);
+    static boolean priceCrossedRange(@NotNull KLine kLine, @NotNull MutableDecimal low, @NotNull MutableDecimal high, @Nullable KLine previousKLine) {
+        if(null == previousKLine) {
+            return false;
+        }
+        var savedValue = low.mantissa();
+        var savedScale = low.exp();
+        boolean crossed = previousKLine.getLow(low).compareTo(high) < 0 || kLine.getLow(low).compareTo(high) <= 0;
+        low.set(savedValue, savedScale);
+        if(crossed) {
+            savedValue = high.mantissa();
+            savedScale = high.exp();
+            crossed = previousKLine.getHigh(high).compareTo(low) > 0 || kLine.getHigh(high).compareTo(low) >= 0;
+            high.set(savedValue, savedScale);
+        }
+        return crossed;
     }
 
     @Override
     @NotNull
-     public EmbedBuilder asMessage(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, @NotNull ZonedDateTime now) {
-        requireNonNull(now);
+     public EmbedBuilder asMessage(@NotNull MatchingStatus matchingStatus, @Nullable DatedPrice previousClose, long now) {
         String description = header(matchingStatus, previousClose, now) +
                 "\n\n* id :\t" + id +
                 footer(matchingStatus);
         var embed = new EmbedBuilder().setDescription(description);
-        embed.addField("low", fromPrice.toPlainString() + ' ' + getSymbol(getTicker2()), true);
-        embed.addField("high", toPrice.toPlainString() + ' ' + getSymbol(getTicker2()), true);
+        embed.addField("low", MutableDecimal.of(fromPrice, fromPriceScale).toString() + ' ' + getSymbol(getTicker2()), true);
+        embed.addField("high", MutableDecimal.of(toPrice, toPriceScale).toString() + ' ' + getSymbol(getTicker2()), true);
         embed.addField("created", formatDiscordRelative(creationDate), true);
-        if(null != fromDate || null != toDate) {
-            if(null == fromDate) {
+        if(NO_DATE != fromDate || NO_DATE != toDate) {
+            if(NO_DATE == fromDate) {
                 embed.addField("to date", formatDiscord(toDate) + '\n' + formatDiscordRelative(toDate), false);
-            } else if(null == toDate) {
+            } else if(NO_DATE == toDate) {
                 embed.addField("from date", formatDiscord(fromDate) + '\n' + formatDiscordRelative(fromDate), false);
             } else {
                 embed.addField("from date", formatDiscord(fromDate) + '\n' + formatDiscordRelative(fromDate), true);

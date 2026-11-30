@@ -8,15 +8,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.sbot.commands.context.CommandContext;
 import org.sbot.entities.Message;
+import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.settings.ServerSettings;
 import org.sbot.entities.settings.Settings;
-import org.sbot.entities.alerts.Alert;
 import org.sbot.services.context.Context;
 import org.sbot.services.context.Context.DataServices;
 import org.sbot.services.dao.AlertsDao;
 import org.sbot.services.dao.UserSettingsDao;
 import org.sbot.utils.Dates;
-import org.sbot.utils.DatesTest;
 
 import java.time.Clock;
 import java.time.ZonedDateTime;
@@ -29,15 +28,14 @@ import static org.mockito.Mockito.*;
 import static org.sbot.commands.CommandAdapter.*;
 import static org.sbot.commands.CommandAdapterTest.assertExceptionContains;
 import static org.sbot.commands.UpdateCommand.CHOICE_MESSAGE;
-import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
-import static org.sbot.entities.settings.UserSettings.NO_USER;
-import static org.sbot.entities.alerts.Alert.DEFAULT_SNOOZE_HOURS;
-import static org.sbot.entities.alerts.Alert.MARGIN_DISABLED;
+import static org.sbot.entities.alerts.Alert.*;
 import static org.sbot.entities.alerts.Alert.Type.remainder;
 import static org.sbot.entities.alerts.ClientType.DISCORD;
 import static org.sbot.entities.alerts.RemainderAlert.REMAINDER_DEFAULT_REPEAT;
+import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
+import static org.sbot.entities.settings.UserSettings.NO_USER;
 import static org.sbot.utils.ArgumentValidator.MESSAGE_MAX_LENGTH;
-import static org.sbot.utils.Dates.UTC;
+import static org.sbot.utils.Dates.*;
 
 class RemainderCommandTest {
 
@@ -55,8 +53,9 @@ class RemainderCommandTest {
         Guild guild = mock();
         when(member.getGuild()).thenReturn(guild);
         when(guild.getIdLong()).thenReturn(serverId);
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
-        String date = Dates.formatUTC(DEFAULT_LOCALE, now.plusHours(3L).plusDays(2L));
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        long nowEpoch = now.toInstant().toEpochMilli();
+        String date = Dates.formatUTC(DEFAULT_LOCALE, plusHours(plusHours(nowEpoch, 3L), 2L * 24));
         Context context = mock(Context.class);
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         UserSettingsDao settingsDao = mock();
@@ -97,16 +96,18 @@ class RemainderCommandTest {
         assertEquals(remainder, alert.type);
         assertEquals(userId, alert.userId);
         assertEquals(serverId, alert.serverId);
-        assertNull(alert.lastTrigger);
-        assertNotNull(alert.listeningDate);
+        assertEquals(NO_DATE, alert.lastTrigger);
+        assertNotEquals(NO_DATE, alert.listeningDate);
         assertEquals(alert.listeningDate, alert.fromDate);
-        assertEquals(now, alert.creationDate);
+        assertEquals(nowEpoch, alert.creationDate);
         assertEquals("ETH/USD", alert.pair);
-        assertEquals(now.plusHours(3L).plusDays(2L), alert.fromDate);
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24L), alert.fromDate);
         assertEquals("a  message fe fe", alert.message);
-        assertNull(alert.toDate);
-        assertNull(alert.fromPrice);
-        assertNull(alert.toPrice);
+        assertEquals(NO_DATE, alert.toDate);
+        assertEquals(0L, alert.fromPrice);
+        assertEquals((byte) 0, alert.fromPriceScale);
+        assertEquals(0L, alert.toPrice);
+        assertEquals((byte) 0, alert.toPriceScale);
         assertEquals(MARGIN_DISABLED, alert.margin);
         assertEquals(REMAINDER_DEFAULT_REPEAT, alert.repeat);
         assertEquals(DEFAULT_SNOOZE_HOURS, alert.snooze);
@@ -126,7 +127,8 @@ class RemainderCommandTest {
         MessageReceivedEvent messageReceivedEvent = mock(MessageReceivedEvent.class);
         when(messageReceivedEvent.getMessage()).thenReturn(mock());
         when(messageReceivedEvent.getAuthor()).thenReturn(mock());
-        ZonedDateTime now = DatesTest.nowUtc().truncatedTo(ChronoUnit.MINUTES);
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        long nowEpoch = now.toInstant().toEpochMilli();
         Context context = mock(Context.class);
         var settings = new Settings(NO_USER, ServerSettings.PRIVATE_SERVER);
 
@@ -134,83 +136,83 @@ class RemainderCommandTest {
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME);
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + "  a message fe fe fe");
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
-        String date = Dates.formatUTC(commandContext[0].locale, now.plusHours(3L).plusDays(2L));
+        String date = Dates.formatUTC(commandContext[0].locale, plusHours(plusHours(nowEpoch, 3L), 2L * 24));
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " " + date);
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " ethusd");
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd");
         assertExceptionContains(IllegalArgumentException.class, DATE_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd a message fe fe fe");
         assertExceptionContains(IllegalArgumentException.class, DATE_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd " + date);
         assertExceptionContains(IllegalArgumentException.class, MESSAGE_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd " + date + " to");
         assertExceptionContains(IllegalArgumentException.class, DATE_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message fe fe  " + date + " too mu");
         assertExceptionContains(IllegalArgumentException.class, DATE_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         // use dash for date time separator in string commands
         when(context.clock()).thenReturn(Clock.fixed(now.toInstant(), UTC));
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message 10/10/3010 20:01");
         assertExceptionContains(IllegalArgumentException.class, DATE_ARGUMENT,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message fe fe  " + date);
-        var arguments = RemainderCommand.arguments(commandContext[0], now);
+        var arguments = RemainderCommand.arguments(commandContext[0], nowEpoch);
         assertNotNull(arguments);
         assertEquals("ETH/USD", arguments.pair());
-        assertEquals(now.plusHours(3L).plusDays(2L), arguments.date());
+        assertEquals(plusHours(plusHours(nowEpoch, 3L), 2L * 24L), arguments.date());
         assertEquals("a  message fe fe", arguments.message());
 
         // test date in past
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message 10/10/1010-20:01");
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         // test date now ko
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message " + Dates.formatUTC(Locale.UK, now));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message " + Dates.formatUTC(Locale.UK, nowEpoch));
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         // test date now + 1h ok
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message " + Dates.formatUTC(Locale.UK, now.plusHours(1L).minusSeconds(1L)));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message " + Dates.formatUTC(Locale.UK, plusSeconds(plusHours(nowEpoch, 1L), -1L)));
         assertExceptionContains(IllegalArgumentException.class, "date",
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message " + Dates.formatUTC(Locale.UK, now.plusHours(1L)));
-        assertDoesNotThrow(() -> RemainderCommand.arguments(commandContext[0], now));
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd   a  message " + Dates.formatUTC(Locale.UK, plusHours(nowEpoch, 1L)));
+        assertDoesNotThrow(() -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         // message too long
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd " + "aa".repeat(MESSAGE_MAX_LENGTH) + " 10/10/2210-20:01");
         assertExceptionContains(IllegalArgumentException.class, "too long",
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
 
         // missing message
         commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, RemainderCommand.NAME + " eth/usd    10/10/2210-20:01");
         assertExceptionContains(IllegalArgumentException.class, CHOICE_MESSAGE,
-                () -> RemainderCommand.arguments(commandContext[0], now));
+                () -> RemainderCommand.arguments(commandContext[0], nowEpoch));
     }
 }

@@ -14,7 +14,6 @@ import org.sbot.services.dao.UserSettingsDao;
 import org.sbot.utils.Dates;
 
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.Locale;
 
 import static java.util.Objects.requireNonNull;
@@ -51,7 +50,7 @@ public final class SettingsService {
     private Settings accessSettings(@NotNull ClientType clientType, long userId, long serverId, @Nullable Locale locale) {
         requireNonNull(clientType);
         return context.transactional(txCtx ->{
-            var now = Dates.nowUtc(context.clock());
+            var now = Dates.nowEpoch(context.clock());
             var serversDao = txCtx.serverSettingsDao();
             var serverSettings = NO_ID == serverId ? PRIVATE_SERVER : serversDao.getServerSettings(clientType, serverId).orElse(null);
             if(null == serverSettings) {
@@ -71,7 +70,7 @@ public final class SettingsService {
     }
 
     @NotNull
-    static UserSettings newUserSettings(@NotNull UserSettingsDao settingsDao, @NotNull ZonedDateTime now, @NotNull ClientType clientType, long userId, @Nullable Locale locale, @NotNull ZoneId timezone) {
+    static UserSettings newUserSettings(@NotNull UserSettingsDao settingsDao, long now, @NotNull ClientType clientType, long userId, @Nullable Locale locale, @NotNull ZoneId timezone) {
         if(null == locale) {
             return NO_USER;
         }
@@ -83,7 +82,7 @@ public final class SettingsService {
     }
 
     @NotNull
-    static ServerSettings newServerSettings(@NotNull ServerSettingsDao settingsDao, @NotNull ZonedDateTime now, @NotNull ClientType clientType, long serverId) {
+    static ServerSettings newServerSettings(@NotNull ServerSettingsDao settingsDao, long now, @NotNull ClientType clientType, long serverId) {
         var server = switch (clientType) {
             case DISCORD -> ofDiscordServer(serverId, now);
         };

@@ -141,6 +141,9 @@ class DiscordTest {
         assertEquals(Optional.of(textChannel), Discord.spotBotChannel(guild, DEFAULT_BOT_CHANNEL));
         when(guild.getTextChannelsByName(DEFAULT_BOT_CHANNEL, false)).thenReturn(List.of());
         assertEquals(Optional.empty(), Discord.spotBotChannel(guild, DEFAULT_BOT_CHANNEL));
+        when(guild.getTextChannelById(555L)).thenReturn(textChannel);
+        assertEquals(Optional.of(textChannel), Discord.spotBotChannel(guild, "<#555>"));
+        assertEquals(Optional.empty(), Discord.spotBotChannel(guild, "<#556>"));
     }
 
     @Test
@@ -154,6 +157,13 @@ class DiscordTest {
         assertEquals(Optional.of(role), Discord.spotBotRole(guild, DEFAULT_BOT_ROLE));
         when(guild.getRolesByName(DEFAULT_BOT_ROLE, false)).thenReturn(List.of());
         assertEquals(Optional.empty(), Discord.spotBotRole(guild, DEFAULT_BOT_ROLE));
+        when(guild.getRoleById(555L)).thenReturn(role);
+        assertEquals(Optional.of(role), Discord.spotBotRole(guild, "<@&555>"));
+        when(role.isManaged()).thenReturn(true);
+        assertEquals(Optional.empty(), Discord.spotBotRole(guild, "<@&555>"));
+        when(role.isManaged()).thenReturn(false);
+        when(role.isPublicRole()).thenReturn(true);
+        assertEquals(Optional.empty(), Discord.spotBotRole(guild, "<@&555>"));
     }
 
     @Test

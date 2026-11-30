@@ -261,11 +261,13 @@ class EventAdapterTest {
         when(user.getAsMention()).thenReturn("userMention");
         when(event.getUserLocale()).thenReturn(DiscordLocale.CROATIAN);
         when(event.deferReply(anyBoolean())).thenReturn(mock());
+        when(event.getName()).thenReturn("spotbot");
+        when(user.getEffectiveName()).thenReturn("user");
 
         when(settingsService.setupSettings(DISCORD, 123L, NO_ID, DiscordLocale.CROATIAN.toLocale()))
                 .thenReturn(new Settings(NO_USER, PRIVATE_SERVER));
         adapter.onSlashCommandInteraction(event);
-        verify(event, times(1)).replyEmbeds(any(), eq(new MessageEmbed[0]));
+        verify(event, never()).replyEmbeds(any(), eq(new MessageEmbed[0]));
         verify(event).deferReply(true);
         verify(settingsService).setupSettings(DISCORD, 123L, NO_ID, DiscordLocale.CROATIAN.toLocale());
     }
@@ -324,7 +326,7 @@ class EventAdapterTest {
         verify(message).replyEmbeds(any(), eq(new MessageEmbed[0]));
 
         doReturn(new Settings(NO_USER, PRIVATE_SERVER)).when(settingsService).accessSettings(DISCORD, 123L, NO_ID);
-        when(channel.getType()).thenReturn(ChannelType.UNKNOWN);
+        when(channel.getType()).thenReturn(ChannelType.TEXT);
         Discord discord = mock();
         when(context.discord()).thenReturn(discord);
         when(discord.spotBotUserMention()).thenReturn("<@123>");
@@ -333,9 +335,13 @@ class EventAdapterTest {
         adapter.onMessageReceived(event);
         verify(channel).getName();
 
-        when(message.getContentRaw()).thenReturn("<@123> setup");
+        when(message.getContentRaw()).thenReturn("<@!123> setup");
         adapter.onMessageReceived(event);
         verify(channel).getName(); // no more calls
+
+        when(message.getContentRaw()).thenReturn("<@123> setupextra");
+        adapter.onMessageReceived(event);
+        verify(channel, times(2)).getName();
     }
 
     @Test
@@ -441,6 +447,8 @@ class EventAdapterTest {
         assertTrue(EventAdapter.acceptCommand(channel, DEFAULT_BOT_CHANNEL));
         assertTrue(EventAdapter.acceptCommand(channel, "bad"));
         when(channel.getType()).thenReturn(ChannelType.UNKNOWN);
+        assertFalse(EventAdapter.acceptCommand(channel, DEFAULT_BOT_CHANNEL));
+        when(channel.getType()).thenReturn(ChannelType.TEXT);
         assertTrue(EventAdapter.acceptCommand(channel, DEFAULT_BOT_CHANNEL));
         assertFalse(EventAdapter.acceptCommand(channel, "bad"));
         when(channel.getName()).thenReturn("bad channel");
@@ -460,8 +468,13 @@ class EventAdapterTest {
         assertThrows(NullPointerException.class, () -> EventAdapter.isSpotBotChannel(mock(), null));
         MessageChannel channel = mock();
         assertFalse(EventAdapter.isSpotBotChannel(channel, DEFAULT_BOT_CHANNEL));
+        when(channel.getType()).thenReturn(ChannelType.TEXT);
         when(channel.getName()).thenReturn(DEFAULT_BOT_CHANNEL);
         assertTrue(EventAdapter.isSpotBotChannel(channel, DEFAULT_BOT_CHANNEL));
+        when(channel.getIdLong()).thenReturn(555L);
+        when(channel.getName()).thenReturn("renamed");
+        assertTrue(EventAdapter.isSpotBotChannel(channel, "<#555>"));
+        assertFalse(EventAdapter.isSpotBotChannel(channel, "<#556>"));
     }
 
     @Test
@@ -509,6 +522,7 @@ class EventAdapterTest {
         EventAdapter adapter = new EventAdapter(context);
         ReplyCallbackAction replyCallbackAction = mock();
         when(event.replyEmbeds(any(), eq(new MessageEmbed[0]))).thenReturn(replyCallbackAction);
+        when(replyCallbackAction.setEphemeral(true)).thenReturn(replyCallbackAction);
         when(event.getUserLocale()).thenReturn(DiscordLocale.CROATIAN);
         when(settingsService.setupSettings(DISCORD, 123L, NO_ID, DiscordLocale.CROATIAN.toLocale()))
                 .thenReturn(new Settings(NO_USER, PRIVATE_SERVER));

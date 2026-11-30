@@ -4,7 +4,6 @@ import org.apache.logging.log4j.LogManager;
 import org.jdbi.v3.core.transaction.TransactionIsolationLevel;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.sbot.exchanges.Exchanges;
 import org.sbot.services.*;
 import org.sbot.services.dao.*;
 import org.sbot.services.dao.memory.AlertsMemory;
@@ -15,6 +14,8 @@ import org.sbot.services.dao.sql.*;
 import org.sbot.services.dao.sql.jdbi.JDBIRepository;
 import org.sbot.services.dao.sql.jdbi.JDBITransactionHandler;
 import org.sbot.services.discord.Discord;
+import org.sbot.services.matching.MatchingService;
+import org.sbot.services.matching.StreamingService;
 
 import java.time.Clock;
 import java.util.function.Consumer;
@@ -58,6 +59,7 @@ public interface Context {
     // register new service here
     record Services(@NotNull SettingsService settingsService,
                     @NotNull Discord discord,
+                    @NotNull StreamingService streamingService,
                     @NotNull MatchingService matchingService,
                     @NotNull NotificationsService notificationService,
                     @NotNull AlertsWatcher alertsWatcher,
@@ -68,6 +70,7 @@ public interface Context {
             return new Services(
                     new SettingsService(context),
                     requireNonNull(discordLoader.apply(context)),
+                    new StreamingService(context),
                     new MatchingService(context),
                     new NotificationsService(context),
                     new AlertsWatcher(context),
@@ -106,8 +109,6 @@ public interface Context {
     @NotNull
     Services services();
     @NotNull
-    Exchanges exchanges();
-    @NotNull
     Parameters parameters();
 
     @NotNull
@@ -121,6 +122,9 @@ public interface Context {
     }
 
     @NotNull
+    default StreamingService streamingService() {
+        return services().streamingService();
+    }
     default MatchingService matchingService() {
         return services().matchingService();
     }
@@ -133,10 +137,6 @@ public interface Context {
     @NotNull
     default AlertsWatcher alertsWatcher() {
         return services().alertsWatcher();
-    }
-
-    default ThreadSafeTxContext asThreadSafeTxContext(@NotNull TransactionIsolationLevel isolationLevel, int countdown) {
-        return new ThreadSafeTxContext(this, isolationLevel, countdown);
     }
 
     default void transaction(@NotNull Consumer<TransactionalContext> transactionalContextConsumer) {
@@ -164,7 +164,6 @@ public interface Context {
 
             private final DataServices dataServices = DataServices.load(repository);
             private final Services services = Services.load(this, discordLoader);
-            private final Exchanges exchanges = new Exchanges();
 
             @NotNull
             @Override
@@ -175,9 +174,6 @@ public interface Context {
             @NotNull
             @Override
             public Services services() { return services; }
-            @NotNull
-            @Override
-            public Exchanges exchanges() { return exchanges; }
             @NotNull
             @Override
             public Parameters parameters() { return parameters; }

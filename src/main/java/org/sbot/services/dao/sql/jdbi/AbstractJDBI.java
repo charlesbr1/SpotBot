@@ -11,8 +11,9 @@ import org.jdbi.v3.core.statement.Update;
 import org.jetbrains.annotations.NotNull;
 import org.sbot.services.dao.BatchEntry;
 
-import java.time.ZonedDateTime;
+import java.sql.SQLException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -43,6 +44,19 @@ public abstract class AbstractJDBI {
     protected abstract void setupTable(@NotNull Handle handle);
     protected abstract AbstractJDBI withHandler(@NotNull JDBITransactionHandler transactionHandler);
 
+    protected static void ensureVarcharLength(Handle handle, String table, String column, int length) {
+        var metadataTable = table.toUpperCase(Locale.ROOT);
+        var metadataColumn = column.toUpperCase(Locale.ROOT);
+        try (var columns = handle.getConnection().getMetaData().getColumns(null, null, metadataTable, metadataColumn)) {
+            if (columns.next() && columns.getInt("COLUMN_SIZE") >= length) {
+                return;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not check the size of " + table + "." + column, e);
+        }
+        handle.execute("ALTER TABLE " + table + " ALTER COLUMN " + column + " SET DATA TYPE VARCHAR(" + length + ")");
+    }
+
     // should be used for initialisation only, when tx are available
     protected <T> T inTransaction(@NotNull HandleCallback<T, RuntimeException> handleConsumer) {
         if(null == transactionHandler) { // init setupTable or getMaxId call
@@ -61,7 +75,7 @@ public abstract class AbstractJDBI {
         try {
             return transactionHandler.sync(repository.jdbi, synchronizedAccess);
         } finally {
-            LogManager.getLogger(AbstractJDBI.class).info("tx done in {} μs.", (System.nanoTime() - start) / 1000);
+            LogManager.getLogger(AbstractJDBI.class).debug("tx done in {} μs.", (System.nanoTime() - start) / 1000);
         }
     }
 
@@ -111,11 +125,6 @@ public abstract class AbstractJDBI {
     protected <T> Optional<T> findOne(@NotNull String sql, @NotNull Class<T> type, @NotNull Map<String, ?> parameters) {
         requireNonNull(sql); requireNonNull(type); requireNonNull(parameters);
         return sync(handle -> repository.findOne(handle, sql, type, parameters));
-    }
-
-    protected Optional<ZonedDateTime> findOneDateTime(@NotNull String sql, @NotNull Map<String, ?> parameters) {
-        requireNonNull(sql); requireNonNull(parameters);
-        return sync(handle -> repository.findOneDateTime(handle, sql, parameters));
     }
 
     protected void batchUpdates(@NotNull Consumer<BatchEntry> updater, @NotNull String sql, @NotNull Map<String, Object> parameters) {

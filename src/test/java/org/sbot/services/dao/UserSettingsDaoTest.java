@@ -12,17 +12,18 @@ import org.sbot.utils.Dates;
 import org.sbot.utils.DatesTest;
 
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.sbot.entities.alerts.AlertTest.*;
+import static org.sbot.entities.alerts.Alert.NO_DATE;
+import static org.sbot.entities.alerts.AlertTest.TEST_SERVER_ID;
+import static org.sbot.entities.alerts.AlertTest.createTestAlertWithUserId;
 import static org.sbot.entities.alerts.ClientType.DISCORD;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_TIMEZONE;
-import static org.sbot.utils.DatesTest.nowUtc;
+import static org.sbot.utils.Dates.plusHours;
+import static org.sbot.utils.Dates.plusMinutes;
 
 public abstract class UserSettingsDaoTest {
 
@@ -39,7 +40,7 @@ public abstract class UserSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> userSettings.getUserSettings(null, 123L));
 
         long userId = 123L;
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = DatesTest.nowUtc();
         assertTrue(userSettings.getUserSettings(DISCORD, userId).isEmpty());
         UserSettings settings = new UserSettings(userId, DEFAULT_LOCALE, DEFAULT_TIMEZONE, now);
         userSettings.addSettings(settings);
@@ -58,7 +59,7 @@ public abstract class UserSettingsDaoTest {
         UserSettings settings = new UserSettings(userId, DEFAULT_LOCALE, DEFAULT_TIMEZONE, now);
         userSettings.addSettings(settings);
         assertTrue(userSettings.userExists(DISCORD, userId));
-        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.plusMinutes(1L));
+        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusMinutes(now, 1L));
         assertFalse(userSettings.userExists(DISCORD, userId));
     }
 
@@ -67,7 +68,7 @@ public abstract class UserSettingsDaoTest {
     void getLocales(UserSettingsDao userSettings) {
         assertThrows(NullPointerException.class, () -> userSettings.getLocales(null));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = DatesTest.nowUtc();
         var user1 = new UserSettings(1L, Locale.US, DEFAULT_TIMEZONE, now);
         var user2 = new UserSettings(2L, Locale.JAPAN, DEFAULT_TIMEZONE, now);
         var user3 = new UserSettings(3L, Locale.FRENCH, DEFAULT_TIMEZONE, now);
@@ -114,7 +115,7 @@ public abstract class UserSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> userSettings.addSettings(null));
 
         long userId = 123L;
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = DatesTest.nowUtc();
         UserSettings settings = new UserSettings(userId, DEFAULT_LOCALE, DEFAULT_TIMEZONE, now);
         assertTrue(userSettings.getUserSettings(DISCORD, userId).isEmpty());
         userSettings.addSettings(settings);
@@ -133,7 +134,7 @@ public abstract class UserSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> userSettings.updateUserLocale(null, 1L, Locale.ENGLISH));
         assertThrows(NullPointerException.class, () -> userSettings.updateUserLocale(DISCORD, 1L, null));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = DatesTest.nowUtc();
         UserSettings settings = new UserSettings(userId, DEFAULT_LOCALE, DEFAULT_TIMEZONE, now);
         userSettings.addSettings(settings);
         assertTrue(userSettings.getUserSettings(DISCORD, userId).isPresent());
@@ -150,7 +151,7 @@ public abstract class UserSettingsDaoTest {
         assertThrows(NullPointerException.class, () -> userSettings.updateUserTimezone(null, 1L, Dates.UTC));
         assertThrows(NullPointerException.class, () -> userSettings.updateUserTimezone(DISCORD, 1L, null));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = DatesTest.nowUtc();
         UserSettings settings = new UserSettings(userId, DEFAULT_LOCALE, DEFAULT_TIMEZONE, now);
         userSettings.addSettings(settings);
         assertTrue(userSettings.getUserSettings(DISCORD, userId).isPresent());
@@ -164,31 +165,31 @@ public abstract class UserSettingsDaoTest {
     @MethodSource("provideDao")
     void updateLastAccess(UserSettingsDao userSettings) {
         long userId = 567L;
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = DatesTest.nowUtc();
         assertThrows(NullPointerException.class, () -> userSettings.updateLastAccess(null, 1L, now));
-        assertThrows(NullPointerException.class, () -> userSettings.updateLastAccess(DISCORD, 1L, null));
+        assertThrows(IllegalArgumentException.class, () -> userSettings.updateLastAccess(DISCORD, 1L, NO_DATE));
 
         UserSettings settings = new UserSettings(userId, DEFAULT_LOCALE, DEFAULT_TIMEZONE, now);
         userSettings.addSettings(settings);
         assertTrue(userSettings.getUserSettings(DISCORD, userId).isPresent());
         assertEquals(now, userSettings.getUserSettings(DISCORD, userId).get().lastAccess());
 
-        userSettings.updateLastAccess(DISCORD, userId, now.plusMinutes(73L));
-        assertEquals(now.plusMinutes(73L), userSettings.getUserSettings(DISCORD, userId).get().lastAccess());
+        userSettings.updateLastAccess(DISCORD, userId, plusMinutes(now, 73L));
+        assertEquals(plusMinutes(now, 73L), userSettings.getUserSettings(DISCORD, userId).get().lastAccess());
     }
 
     @ParameterizedTest
     @MethodSource("provideAlertWithSettingsDao")
     void deleteHavingLastAccessBeforeAndNotInAlerts(AlertsDao alerts, UserSettingsDao userSettings, ServerSettingsDao serverSettings) {
         assertThrows(NullPointerException.class, () -> userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(null, DatesTest.nowUtc()));
-        assertThrows(NullPointerException.class, () -> userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, null));
+        assertThrows(IllegalArgumentException.class, () -> userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, NO_DATE));
 
-        ZonedDateTime now = nowUtc().truncatedTo(ChronoUnit.MILLIS); // sqlite save milliseconds and not nanos
+        long now = DatesTest.nowUtc();
         var user1 = new UserSettings(1L, Locale.UK, Dates.UTC, now);
-        var user2 = new UserSettings(2L, Locale.UK, Dates.UTC, now.minusHours(1L));
-        var user3 = new UserSettings(3L, Locale.UK, Dates.UTC, now.minusDays(1L));
-        var user4 = new UserSettings(4L, Locale.UK, Dates.UTC, now.minusWeeks(1L));
-        var user5 = new UserSettings(5L, Locale.UK, Dates.UTC, now.minusDays(1L));
+        var user2 = new UserSettings(2L, Locale.UK, Dates.UTC, plusHours(now, -1L));
+        var user3 = new UserSettings(3L, Locale.UK, Dates.UTC, plusHours(now, -24L));
+        var user4 = new UserSettings(4L, Locale.UK, Dates.UTC, plusHours(now, -24L * 7L));
+        var user5 = new UserSettings(5L, Locale.UK, Dates.UTC, plusHours(now, -24L * 7L * 4L));
         userSettings.addSettings(user1);
         userSettings.addSettings(user2);
         userSettings.addSettings(user3);
@@ -203,29 +204,29 @@ public abstract class UserSettingsDaoTest {
         assertTrue(userSettings.getUserSettings(DISCORD, user4.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user5.discordUserId()).isPresent());
 
-        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusMonths(1L));
+        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -24L * 7L * 4L));
         assertTrue(userSettings.getUserSettings(DISCORD, user1.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user2.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user3.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user4.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user5.discordUserId()).isPresent());
 
-        now = now.plusMinutes(1L);
-        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusWeeks(1L));
+        now = plusMinutes(now, 1L);
+        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -24L * 7L));
         assertTrue(userSettings.getUserSettings(DISCORD, user1.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user2.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user3.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user4.discordUserId()).isEmpty());
         assertTrue(userSettings.getUserSettings(DISCORD, user5.discordUserId()).isPresent());
 
-        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusDays(1L));
+        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -24L));
         assertTrue(userSettings.getUserSettings(DISCORD, user1.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user2.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user3.discordUserId()).isEmpty());
         assertTrue(userSettings.getUserSettings(DISCORD, user4.discordUserId()).isEmpty());
         assertTrue(userSettings.getUserSettings(DISCORD, user5.discordUserId()).isPresent());
 
-        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, now.minusHours(1L));
+        userSettings.deleteHavingLastAccessBeforeAndNotInAlerts(DISCORD, plusHours(now, -1L));
         assertTrue(userSettings.getUserSettings(DISCORD, user1.discordUserId()).isPresent());
         assertTrue(userSettings.getUserSettings(DISCORD, user2.discordUserId()).isEmpty());
         assertTrue(userSettings.getUserSettings(DISCORD, user3.discordUserId()).isEmpty());

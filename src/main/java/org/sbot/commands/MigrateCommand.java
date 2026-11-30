@@ -86,7 +86,8 @@ public final class MigrateCommand extends CommandAdapter {
             return new Arguments(alertId.get(), null, serverId, null, null);
         }
         Long serverId = context.args.getLong(SERVER_ID_ARGUMENT).orElse(null);
-        String tickerOrPair = requireTickerPairLength(context.args.getMandatoryString(TICKER_PAIR_ARGUMENT));
+        String tickerOrPair = context.args.getMandatoryString(TICKER_PAIR_ARGUMENT);
+        tickerOrPair = MIGRATE_ALL.equalsIgnoreCase(tickerOrPair) ? MIGRATE_ALL : requireTickerPairLength(tickerOrPair);
         // command filtered
         serverId = null != serverId ? serverId : context.args.getLong(SERVER_ID_ARGUMENT).orElse(null);
         Type type = context.args.getType(TYPE_ARGUMENT).orElse(null);
@@ -139,7 +140,7 @@ public final class MigrateCommand extends CommandAdapter {
                         var fromServer = switch (context.clientType) {
                             case DISCORD -> guildName(requireNonNull(context.discordMember).getGuild());
                         };
-                        notificationsDao.get().addNotification(MigratedNotification.of(context.clientType, Dates.nowUtc(context.clock()), context.locale, alert.userId, alert.id, alert.type, alert.pair, fromServer, toServer, Reason.ADMIN, 1L));
+                        notificationsDao.get().addNotification(MigratedNotification.of(context.clientType, Dates.nowEpoch(context.clock()), context.locale, alert.userId, alert.id, alert.type, alert.pair, fromServer, toServer, Reason.ADMIN, 1L));
                     }
                 }
                 return Message.of(embedBuilder("Alert migrated to server " + toServer));
@@ -159,7 +160,7 @@ public final class MigrateCommand extends CommandAdapter {
                 var serverName = switch (context.clientType) {
                     case DISCORD -> guildName(requireNonNull(context.discordMember).getGuild());
                 };
-                notificationsDao.get().addNotification(MigratedNotification.of(context.clientType, Dates.nowUtc(context.clock()), context.locale, alert.userId, alert.id, alert.type, alert.pair, serverName, null, Reason.ADMIN, 1L));
+                notificationsDao.get().addNotification(MigratedNotification.of(context.clientType, Dates.nowEpoch(context.clock()), context.locale, alert.userId, alert.id, alert.type, alert.pair, serverName, null, Reason.ADMIN, 1L));
             }
             return Message.of(embedBuilder("Alert migrated to <@" + context.userId + "> private channel"));
         });
@@ -177,7 +178,7 @@ public final class MigrateCommand extends CommandAdapter {
         switch (context.clientType) {
             case DISCORD -> requireGuildMember((Guild) server, userId);
         }
-        String tickerOrPair = MIGRATE_ALL.equalsIgnoreCase(arguments.tickerOrPair) ? null : arguments.tickerOrPair.toUpperCase();
+        String tickerOrPair = MIGRATE_ALL.equalsIgnoreCase(arguments.tickerOrPair) ? null : arguments.tickerOrPair;
         long serverId = switch (context.clientType) {
             case DISCORD -> null != server ? ((Guild) server).getIdLong() : PRIVATE_MESSAGES;
         };
@@ -190,7 +191,7 @@ public final class MigrateCommand extends CommandAdapter {
                 var fromServer = switch (context.clientType) {
                     case DISCORD -> guildName(requireNonNull(context.discordMember).getGuild());
                 };
-                txCtx.notificationsDao().addNotification(MigratedNotification.of(context.clientType, Dates.nowUtc(context.clock()), context.locale, userId, null, arguments.type, arguments.tickerOrPair, fromServer, toServer, Reason.ADMIN, count));
+                txCtx.notificationsDao().addNotification(MigratedNotification.of(context.clientType, Dates.nowEpoch(context.clock()), context.locale, userId, null, arguments.type, arguments.tickerOrPair, fromServer, toServer, Reason.ADMIN, count));
             }
             return count;
         });
@@ -227,7 +228,7 @@ public final class MigrateCommand extends CommandAdapter {
                 case DISCORD -> Optional.ofNullable((Guild) server).map(Discord::guildName).orElseGet(() -> String.valueOf(serverId));
             };
             var userLocales = txCtx.userSettingsDao().getLocales(userIds.stream().map(uid -> ClientTypeUserId.of(clientType, uid)).toList());
-            var now = Dates.nowUtc(txCtx.clock());
+            var now = Dates.nowEpoch(txCtx.clock());
             userIds.forEach(userId -> txCtx.notificationsDao().addNotification(MigratedNotification
                     .of(clientType, now, userLocales.getOrDefault(ClientTypeUserId.of(clientType, userId), DEFAULT_LOCALE), userId, null, null, MIGRATE_ALL, serverName, null, Reason.SERVER_LEAVED, 0L)));
         }
@@ -248,7 +249,7 @@ public final class MigrateCommand extends CommandAdapter {
             var serverName = switch (clientType) {
                 case DISCORD -> guildName((Guild) server);
             };
-            txCtx.notificationsDao().addNotification(MigratedNotification.of(clientType, Dates.nowUtc(txCtx.clock()),
+            txCtx.notificationsDao().addNotification(MigratedNotification.of(clientType, Dates.nowEpoch(txCtx.clock()),
                     locale, userId, null, null, MIGRATE_ALL, serverName, null, reason, count));
         }
         return count;

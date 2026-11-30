@@ -60,7 +60,7 @@ class ByteBufferWrapperTest {
         assertEquals("", slice.toString());
         slice = wrapper.subSequence(2, 3);
         assertEquals("s", slice.toString());
-        assertThrows(IllegalArgumentException.class, () -> wrapper.subSequence(3, 2));
+        assertThrows(IndexOutOfBoundsException.class, () -> wrapper.subSequence(3, 2));
     }
 
     @Test

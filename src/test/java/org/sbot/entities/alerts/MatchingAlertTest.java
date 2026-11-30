@@ -1,46 +1,46 @@
 package org.sbot.entities.alerts;
 
 import org.junit.jupiter.api.Test;
-import org.sbot.entities.chart.Candlestick;
-import org.sbot.services.MatchingService;
-
-import java.math.BigDecimal;
+import org.sbot.entities.chart.KLine;
+import org.sbot.entities.chart.KLineTest;
+import org.sbot.services.matching.MatchingService.MatchingAlert;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.sbot.entities.alerts.AlertTest.createTestAlert;
-import static org.sbot.services.MatchingService.MatchingAlert.MatchingStatus.*;
+import static org.sbot.services.matching.MatchingService.MatchingAlert.MatchingStatus.*;
+import static org.sbot.utils.Dates.minusMinutes;
 import static org.sbot.utils.DatesTest.nowUtc;
 
 class MatchingAlertTest {
 
     @Test
     void hasMatch() {
-        assertTrue(new MatchingService.MatchingAlert(createTestAlert(), MATCHED, null).hasMatch());
-        assertTrue(new MatchingService.MatchingAlert(createTestAlert(), MARGIN, null).hasMatch());
-        assertFalse(new MatchingService.MatchingAlert(createTestAlert(), NOT_MATCHING, null).hasMatch());
+        assertTrue(new MatchingAlert(createTestAlert(), MATCHED, null).hasMatch());
+        assertTrue(new MatchingAlert(createTestAlert(), MARGIN, null).hasMatch());
+        assertFalse(new MatchingAlert(createTestAlert(), NOT_MATCHING, null).hasMatch());
     }
 
     @Test
     void withAlert() {
         Alert alert = createTestAlert();
         Alert otherAlert = alert.withId(() -> 1L);
-        MatchingService.MatchingAlert matchingAlert = new MatchingService.MatchingAlert(alert, MATCHED, null);
+        MatchingAlert matchingAlert = new MatchingAlert(alert, MATCHED, null);
         assertNotEquals(alert, matchingAlert.withAlert(otherAlert).alert());
         assertEquals(otherAlert, matchingAlert.withAlert(otherAlert).alert());
     }
 
     @Test
     void status() {
-        assertEquals(MATCHED, new MatchingService.MatchingAlert(createTestAlert(), MATCHED, null).status());
-        assertEquals(MARGIN, new MatchingService.MatchingAlert(createTestAlert(), MARGIN, null).status());
-        assertEquals(NOT_MATCHING, new MatchingService.MatchingAlert(createTestAlert(), NOT_MATCHING, null).status());
+        assertEquals(MATCHED, new MatchingAlert(createTestAlert(), MATCHED, null).status());
+        assertEquals(MARGIN, new MatchingAlert(createTestAlert(), MARGIN, null).status());
+        assertEquals(NOT_MATCHING, new MatchingAlert(createTestAlert(), NOT_MATCHING, null).status());
     }
 
     @Test
-    void matchingCandlestick() {
-        Candlestick candlestick = new Candlestick(nowUtc().minusMinutes(1L), nowUtc(),
-                BigDecimal.TWO, BigDecimal.TWO, BigDecimal.TEN, BigDecimal.ONE);
-        assertEquals(candlestick, new MatchingService.MatchingAlert(createTestAlert(), MATCHED, candlestick).matchingCandlestick());
+    void matchingKLine() {
+        KLine kLine = KLineTest.of(minusMinutes(nowUtc(), 1L), nowUtc(),
+                2L, 2L, 10L, 1L);
+        assertEquals(kLine, new MatchingAlert(createTestAlert(), MATCHED, kLine).matchingKLine());
     }
 
     @Test

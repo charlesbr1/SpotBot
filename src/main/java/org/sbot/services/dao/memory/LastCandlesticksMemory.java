@@ -1,78 +1,84 @@
 package org.sbot.services.dao.memory;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
-import org.sbot.entities.chart.Candlestick;
-import org.sbot.services.dao.LastCandlesticksDao;
+import org.sbot.entities.chart.KLine;
 import org.sbot.services.dao.BatchEntry;
+import org.sbot.services.dao.LastCandlesticksDao;
 
-import java.time.ZonedDateTime;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.*;
-import static org.sbot.services.dao.memory.LastCandlesticksMemory.LastCandlestickId.id;
 import static org.sbot.utils.ArgumentValidator.requirePairFormat;
-import static org.sbot.utils.ArgumentValidator.requireSupportedExchange;
+import static org.sbot.utils.ArgumentValidator.requireRealExchange;
 
 public final class LastCandlesticksMemory implements LastCandlesticksDao {
 
-    private static final Logger LOGGER = LogManager.getLogger(LastCandlesticksMemory.class);
+    private final Map<String, Map<String, KLine>> lastCandlesticks = new HashMap<>();
 
-    record LastCandlestickId(@NotNull String exchange, @NotNull String pair) {
-        static LastCandlestickId id(@NotNull String exchange, @NotNull String pair) {
-            return new LastCandlestickId(requireSupportedExchange(exchange), requirePairFormat(pair));
+    @Override
+    public synchronized @NotNull Map<String, Set<String>> getPairsByExchanges() {
+        var snapshot = new HashMap<String, Set<String>>();
+        lastCandlesticks.forEach((exchange, pairs) -> snapshot.put(exchange, Set.copyOf(pairs.keySet())));
+        return snapshot;
+    }
+
+    @Override
+    public synchronized Optional<Long> getLastCandlestickCloseTime(@NotNull String exchange, @NotNull String pair) {
+        KLine candle = lookup(exchange, pair);
+        return candle == null ? Optional.empty() : Optional.of(candle.closeTime());
+    }
+
+    @Override
+    public synchronized Optional<KLine> getLastCandlestick(@NotNull String exchange, @NotNull String pair) {
+        KLine candle = lookup(exchange, pair);
+        return candle == null ? Optional.empty() : Optional.of(KLine.empty().withValues(candle));
+    }
+
+    private KLine lookup(String exchange, String pair) {
+        var pairs = lastCandlesticks.get(requireRealExchange(exchange).shortName);
+        String key = requirePairFormat(pair);
+        return pairs == null ? null : pairs.get(key);
+    }
+
+    @Override
+    public synchronized void setLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull KLine kLine) {
+        String exchangeName = requireRealExchange(exchange).shortName;
+        String key = requirePairFormat(pair);
+        requireNonNull(kLine);
+        var pairs = lastCandlesticks.computeIfAbsent(exchangeName, ignored -> new HashMap<>());
+        if (pairs.containsKey(key)) {
+            throw new IllegalArgumentException("Candlestick already exists for " + exchangeName + " " + key);
         }
-    }
-
-    private final Map<LastCandlestickId, Candlestick> lastCandlesticks = new ConcurrentHashMap<>();
-
-    public LastCandlesticksMemory() {
-        LOGGER.debug("Loading memory storage for last_candlesticks");
+        pairs.put(key, KLine.empty().withValues(kLine));
     }
 
     @Override
-    @NotNull
-    public Map<String, Set<String>> getPairsByExchanges() {
-        LOGGER.debug("getPairsByExchanges");
-        return lastCandlesticks.keySet().stream().collect(groupingBy(LastCandlestickId::exchange, mapping(LastCandlestickId::pair, toSet())));
-    }
-
-    @Override
-    public Optional<ZonedDateTime> getLastCandlestickCloseTime(@NotNull String exchange, @NotNull String pair) {
-        LOGGER.debug("getLastCandlestickCloseTime {} {}", exchange, pair);
-        return Optional.ofNullable(lastCandlesticks.get(id(exchange, pair))).map(Candlestick::closeTime);
-    }
-
-    @Override
-    public Optional<Candlestick> getLastCandlestick(@NotNull String exchange, @NotNull String pair) {
-        LOGGER.debug("getLastCandlestick {} {}", exchange, pair);
-        return Optional.ofNullable(lastCandlesticks.get(id(exchange, pair)));
-    }
-
-    @Override
-    public void setLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull Candlestick candlestick) {
-        LOGGER.debug("setLastCandlestick {} {} {}", exchange, pair, candlestick);
-        if(null != lastCandlesticks.putIfAbsent(id(exchange, pair), candlestick)) {
-            throw new IllegalArgumentException("Candlestick already exist : " + candlestick);
+    public synchronized void updateLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull KLine kLine) {
+        KLine candle = lookup(exchange, pair);
+        requireNonNull(kLine);
+        if (candle != null) {
+            candle.withValues(kLine);
         }
-    }
-
-    @Override
-    public void updateLastCandlestick(@NotNull String exchange, @NotNull String pair, @NotNull Candlestick candlestick) {
-        LOGGER.debug("updateLastCandlestick {} {} {}", exchange, pair, candlestick);
-        requireNonNull(candlestick);
-        lastCandlesticks.computeIfPresent(id(exchange, pair), (id, c) -> candlestick);
     }
 
     @Override
     public void delete(@NotNull Consumer<BatchEntry> deleter) {
-        LOGGER.debug("delete");
-        deleter.accept(ids -> lastCandlesticks.remove(id((String) ids.get("exchange"), (String) ids.get("pair"))));
+        deleter.accept(ids -> remove((String) ids.get("exchange"), (String) ids.get("pair")));
+    }
+
+    private synchronized void remove(String exchange, String pair) {
+        String exchangeName = requireRealExchange(exchange).shortName;
+        String key = requirePairFormat(pair);
+        var pairs = lastCandlesticks.get(exchangeName);
+        if (pairs != null) {
+            pairs.remove(key);
+            if (pairs.isEmpty()) {
+                lastCandlesticks.remove(exchangeName);
+            }
+        }
     }
 }

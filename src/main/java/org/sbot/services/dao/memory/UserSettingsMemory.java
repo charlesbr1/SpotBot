@@ -3,13 +3,12 @@ package org.sbot.services.dao.memory;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
-import org.sbot.entities.settings.UserSettings;
 import org.sbot.entities.alerts.ClientType;
+import org.sbot.entities.settings.UserSettings;
 import org.sbot.services.dao.AlertsDao.SelectionFilter;
 import org.sbot.services.dao.UserSettingsDao;
 
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,6 +22,7 @@ import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toMap;
 import static org.sbot.entities.settings.UserSettings.DEFAULT_LOCALE;
 import static org.sbot.entities.settings.UserSettings.NO_ID;
+import static org.sbot.utils.ArgumentValidator.requireEpoch;
 
 public class UserSettingsMemory implements UserSettingsDao {
 
@@ -99,20 +99,20 @@ public class UserSettingsMemory implements UserSettingsDao {
     }
 
     @Override
-    public void updateLastAccess(@NotNull ClientType clientType, long userId, @NotNull ZonedDateTime lastAccess) {
+    public void updateLastAccess(@NotNull ClientType clientType, long userId, long lastAccess) {
         LOGGER.debug("updateLastAccess {} {} {}", clientType, userId, lastAccess);
         requireNonNull(clientType);
-        requireNonNull(lastAccess);
+        requireEpoch(lastAccess);
         updateUserSettings(userId, clientType, (id, settings) -> settings.withLastAccess(lastAccess));
     }
 
     @Override
-    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, @NotNull ZonedDateTime expirationDate) {
+    public long deleteHavingLastAccessBeforeAndNotInAlerts(@NotNull ClientType clientType, long expirationDate) {
         LOGGER.debug("deleteHavingLastAccessBeforeAndNotInAlerts {} {}", clientType, expirationDate);
         requireNonNull(clientType);
-        requireNonNull(expirationDate);
+        requireEpoch(expirationDate);
         var toDelete = discordUserSettings.values().stream()
-                .filter(settings -> settings.lastAccess().isBefore(expirationDate) &&
+                .filter(settings -> settings.lastAccess() < expirationDate &&
                 alerts.getAlertsStream(SelectionFilter.ofUser(clientType, switch (clientType) {
                             case DISCORD -> settings.discordUserId();
                         }, null)).findFirst().isEmpty()).toList();

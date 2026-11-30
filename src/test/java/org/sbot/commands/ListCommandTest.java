@@ -134,7 +134,7 @@ class ListCommandTest {
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
                 () -> ListCommand.arguments(commandContext[0]));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, ListCommand.NAME + "  bt/k");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, ListCommand.NAME + "  /k");
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
                 () -> ListCommand.arguments(commandContext[0]));
 
@@ -210,7 +210,7 @@ class ListCommandTest {
         assertExceptionContains(IllegalArgumentException.class, TOO_MANY_ARGUMENTS,
                 () -> ListCommand.arguments(commandContext[0]));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, ListCommand.NAME + "  <@321> 12 2");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, ListCommand.NAME + "  <@321> 12 23456789012");
         assertExceptionContains(IllegalArgumentException.class, "ticker",
                 () -> ListCommand.arguments(commandContext[0]));
 
@@ -521,9 +521,16 @@ class ListCommandTest {
             ArgumentCaptor<List<Message>> messagesReply = ArgumentCaptor.forClass(List.class);
             verify(commandContext).reply(messagesReply.capture(), anyInt());
             List<Message> messages = messagesReply.getValue();
-            assertEquals(LIST_TIMEZONES == arg ? 3 : 1, messages.size());
+            if(LIST_TIMEZONES == arg) {
+                assertEquals(3, messages.size());
+            } else if(LIST_EXCHANGES == arg) {
+                assertEquals(8, messages.size());
+            } else {
+                assertEquals(1, messages.size());
+            }
             assertEquals(1, messages.get(0).embeds().size());
-            assertTrue(messages.get(0).embeds().get(0).getDescriptionBuilder().toString().contains(arg));
+            var message = messages.get(0).embeds().get(0).getDescriptionBuilder().toString();
+            assertTrue(message.contains(arg));
         }
 
         // id command, public channel, not found

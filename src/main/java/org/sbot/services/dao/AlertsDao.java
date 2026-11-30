@@ -2,12 +2,14 @@ package org.sbot.services.dao;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.sbot.entities.alerts.ClientType;
 import org.sbot.entities.alerts.Alert;
 import org.sbot.entities.alerts.Alert.Type;
+import org.sbot.entities.alerts.ClientType;
 
-import java.time.ZonedDateTime;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -50,12 +52,21 @@ public interface AlertsDao {
         }
     }
 
-    long fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(@NotNull String exchange, @NotNull String pair, @NotNull ZonedDateTime now, int checkPeriodMin, @NotNull Consumer<Stream<Alert>> alertsConsumer);
-    long fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(@NotNull ZonedDateTime expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer);
-    long fetchAlertsWithoutMessageByTypeHavingToDateBefore(@NotNull Type type, @NotNull ZonedDateTime expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer);
+    default long fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(
+            @NotNull String exchange, @NotNull String pair, long now, int checkPeriodMin,
+            @NotNull Consumer<Stream<Alert>> alertsConsumer) {
+        return fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(
+                exchange, pair, now, now, checkPeriodMin, alertsConsumer);
+    }
+
+    long fetchAlertsWithoutMessageByExchangeAndPairHavingPastListeningDateWithActiveRange(
+            @NotNull String exchange, @NotNull String pair, long now, long rangeEndAfter, int checkPeriodMin,
+            @NotNull Consumer<Stream<Alert>> alertsConsumer);
+    long fetchAlertsWithoutMessageHavingRepeatNegativeAndLastTriggerBeforeOrNullAndCreationBefore(long expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer);
+    long fetchAlertsWithoutMessageByTypeHavingToDateBefore(@NotNull Type type, long expirationDate, @NotNull Consumer<Stream<Alert>> alertsConsumer);
 
     @NotNull
-    Map<String, Set<String>> getPairsByExchangesHavingPastListeningDateWithActiveRange(@NotNull ZonedDateTime now, int checkPeriodMin);
+    Map<String, Set<String>> getPairsByExchangesHavingPastListeningDateWithActiveRange(long now, int checkPeriodMin);
 
     @NotNull
     List<Long> getUserIdsByServerId(@NotNull ClientType clientType, long serverId);
@@ -83,10 +94,10 @@ public interface AlertsDao {
     long delete(@NotNull SelectionFilter filter);
 
     // this update the alert listening date, margin to MARGIN_DISABLED, lastTrigger to now, and decrease repeat if not at zero
-    void matchedAlertBatchUpdates(@NotNull ZonedDateTime now, @NotNull Consumer<BatchEntry> updater);
+    void matchedAlertBatchUpdates(long now, @NotNull Consumer<BatchEntry> updater);
 
     // this set the alert margin to MARGIN_DISABLED
-    void marginAlertBatchUpdates(@NotNull ZonedDateTime now, @NotNull Consumer<BatchEntry> updater);
+    void marginAlertBatchUpdates(long now, @NotNull Consumer<BatchEntry> updater);
 
     void delete(@NotNull Consumer<BatchEntry> deleter);
 }

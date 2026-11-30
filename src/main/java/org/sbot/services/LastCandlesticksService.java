@@ -4,7 +4,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.sbot.entities.chart.Candlestick;
+import org.sbot.entities.chart.KLine;
 import org.sbot.services.context.TransactionalContext;
 
 import java.util.Map;
@@ -13,7 +13,6 @@ import java.util.function.Consumer;
 
 import static java.util.Objects.requireNonNull;
 import static org.sbot.utils.ArgumentValidator.requirePairFormat;
-import static org.sbot.utils.ArgumentValidator.requireSupportedExchange;
 
 public final class LastCandlesticksService {
 
@@ -25,22 +24,22 @@ public final class LastCandlesticksService {
         this.context = requireNonNull(context);
     }
 
-    public Optional<Candlestick> getLastCandlestick(@NotNull String exchange, @NotNull String pair) {
+    public Optional<KLine> getLastCandlestick(@NotNull String exchange, @NotNull String pair) {
         var lastCandlestick = context.lastCandlesticksDao().getLastCandlestick(exchange, pair);
         lastCandlestick.ifPresentOrElse(candlestick -> LOGGER.debug("Found a last price for pair [{}] : {}", pair, lastCandlestick),
                 () -> LOGGER.debug("No last price found for pair [{}]", pair));
         return lastCandlestick;
     }
 
-    public void updateLastCandlestick(@NotNull String exchange, @NotNull String pair, @Nullable Candlestick lastCandlestick, @NotNull Candlestick newCandlestick) {
+    public void updateLastCandlestick(@NotNull String exchange, @NotNull String pair, @Nullable KLine lastKLine, @NotNull KLine newKLine) {
         requireNonNull(exchange);
         requireNonNull(pair);
-        if(null == lastCandlestick) {
-            context.lastCandlesticksDao().setLastCandlestick(exchange, pair, requireNonNull(newCandlestick));
-        } else if(lastCandlestick.closeTime().isBefore(newCandlestick.closeTime())) {
-            context.lastCandlesticksDao().updateLastCandlestick(exchange, pair, newCandlestick);
+        if(null == lastKLine) {
+            context.lastCandlesticksDao().setLastCandlestick(exchange, pair, requireNonNull(newKLine));
+        } else if(lastKLine.closeTime() <= newKLine.closeTime()) {
+            context.lastCandlesticksDao().updateLastCandlestick(exchange, pair, newKLine);
         } else {
-            LOGGER.warn("Unexpected outdated new candlestick received, pair {}, last candlestick : {}, outdated new candlestick : {}", pair, lastCandlestick, newCandlestick);
+            LOGGER.warn("Unexpected outdated new candlestick received, pair {}, last candlestick : {}, outdated new candlestick : {}", pair, lastKLine, newKLine);
         }
     }
 
@@ -49,8 +48,8 @@ public final class LastCandlesticksService {
         void batch(@NotNull String exchange, @NotNull String pair);
     }
 
-    void delete(@NotNull Consumer<DeleteLastCandlestickBatchEntry> deleter) {
+    public void delete(@NotNull Consumer<DeleteLastCandlestickBatchEntry> deleter) {
         context.lastCandlesticksDao().delete(batchEntry -> deleter.accept((exchange, pair) ->
-                batchEntry.batch(Map.of("exchange", requireSupportedExchange(exchange), "pair", requirePairFormat(pair)))));
+                batchEntry.batch(Map.of("exchange", exchange, "pair", requirePairFormat(pair)))));
     }
 }

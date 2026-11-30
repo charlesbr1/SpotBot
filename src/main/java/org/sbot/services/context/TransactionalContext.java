@@ -2,7 +2,6 @@ package org.sbot.services.context;
 
 import org.jdbi.v3.core.transaction.TransactionIsolationLevel;
 import org.jetbrains.annotations.NotNull;
-import org.sbot.exchanges.Exchanges;
 import org.sbot.services.LastCandlesticksService;
 import org.sbot.services.dao.*;
 import org.sbot.services.dao.sql.jdbi.JDBITransactionHandler;
@@ -80,9 +79,6 @@ public class TransactionalContext implements Context {
     public Services services() { return context.services(); }
     @NotNull
     @Override
-    public Exchanges exchanges() { return context.exchanges(); }
-    @NotNull
-    @Override
     public Parameters parameters() { return context.parameters(); }
 
 
@@ -102,7 +98,11 @@ public class TransactionalContext implements Context {
             context.commit(); // won't be call if an exception is thrown
             return result;
         } catch (Throwable e) {
-            context.rollback();
+            try {
+                context.rollback();
+            } catch (Throwable rollbackFailure) {
+                e.addSuppressed(rollbackFailure);
+            }
             throw e;
         }
     }

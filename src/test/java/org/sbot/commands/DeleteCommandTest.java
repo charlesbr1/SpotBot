@@ -491,7 +491,7 @@ class DeleteCommandTest {
                 () -> DeleteCommand.arguments(commandContext[0]));
 
         // filter command
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, DeleteCommand.NAME + "  z");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, DeleteCommand.NAME + "  ");
         assertExceptionContains(IllegalArgumentException.class, "ticker",
                 () -> DeleteCommand.arguments(commandContext[0]));
 
@@ -503,7 +503,7 @@ class DeleteCommandTest {
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
                 () -> DeleteCommand.arguments(commandContext[0]));
 
-        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, DeleteCommand.NAME + "  bc/k");
+        commandContext[0] = CommandContext.of(context, settings, messageReceivedEvent, DeleteCommand.NAME + "  /");
         assertExceptionContains(IllegalArgumentException.class, PAIR_ARGUMENT,
                 () -> DeleteCommand.arguments(commandContext[0]));
 
@@ -519,7 +519,7 @@ class DeleteCommandTest {
         arguments = DeleteCommand.arguments(commandContext[0]);
         assertNotNull(arguments);
         assertNull(arguments.alertId());
-        assertEquals("eth/usd", arguments.tickerOrPair());
+        assertEquals("ETH/USD", arguments.tickerOrPair());
         assertEquals(32L, arguments.ownerId());
         assertNull(arguments.type());
 
@@ -527,7 +527,7 @@ class DeleteCommandTest {
         arguments = DeleteCommand.arguments(commandContext[0]);
         assertNotNull(arguments);
         assertNull(arguments.alertId());
-        assertEquals("dot/usd", arguments.tickerOrPair());
+        assertEquals("DOT/USD", arguments.tickerOrPair());
         assertNull(arguments.ownerId());
         assertEquals(range, arguments.type());
 
@@ -535,7 +535,7 @@ class DeleteCommandTest {
         arguments = DeleteCommand.arguments(commandContext[0]);
         assertNotNull(arguments);
         assertNull(arguments.alertId());
-        assertEquals("eth/usd", arguments.tickerOrPair());
+        assertEquals("ETH/USD", arguments.tickerOrPair());
         assertEquals(321L, arguments.ownerId());
         assertEquals(trend, arguments.type());
 
@@ -543,7 +543,7 @@ class DeleteCommandTest {
         arguments = DeleteCommand.arguments(commandContext[0]);
         assertNotNull(arguments);
         assertNull(arguments.alertId());
-        assertEquals("btc/usd", arguments.tickerOrPair());
+        assertEquals("BTC/USD", arguments.tickerOrPair());
         assertEquals(3210L, arguments.ownerId());
         assertEquals(remainder, arguments.type());
 

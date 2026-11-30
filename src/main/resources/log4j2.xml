@@ -19,9 +19,9 @@
 
     <Loggers>
 
-        <Logger name="org.sbot" level="all" />
+        <Logger name="org.sbot" level="info" />
 
-        <Root level="DEBUG">
+        <Root level="info">
 
             <AppenderRef ref="stdout" />
             <AppenderRef ref="rollingFile" />

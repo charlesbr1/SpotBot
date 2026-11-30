@@ -100,6 +100,8 @@ public class DatesTest {
         assertThrows(DateTimeParseException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now+nan"));
         assertThrows(DateTimeParseException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now+NaN"));
         assertThrows(DateTimeParseException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now-NaN"));
+        assertThrows(DateTimeParseException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now-Infinity"));
+        assertThrows(DateTimeParseException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now-1e300"));
         assertThrows(DateTimeException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now1"));
         assertThrows(DateTimeException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now 1"));
         assertThrows(DateTimeException.class, () -> Dates.parseDateTime(Locale.US, Dates.UTC, Clock.systemUTC(), "now--"));
