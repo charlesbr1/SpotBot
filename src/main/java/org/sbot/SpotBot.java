@@ -39,7 +39,7 @@ import static org.sbot.utils.PropertiesReader.loadProperties;
 
 public class SpotBot {
 
-    static final String VERSION = "1.1";
+    static final String VERSION = "1.1.1";
 
     private static final Logger LOGGER = LogManager.getLogger(SpotBot.class);
 

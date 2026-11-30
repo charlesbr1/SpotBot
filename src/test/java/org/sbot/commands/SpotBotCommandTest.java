@@ -1,5 +1,7 @@
 package org.sbot.commands;
 
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import org.junit.jupiter.api.Test;
@@ -13,7 +15,6 @@ import org.sbot.services.context.Context;
 import org.sbot.services.context.Context.Parameters;
 import org.sbot.services.context.Context.Services;
 import org.sbot.services.discord.Discord;
-import org.sbot.utils.DatesTest;
 
 import java.time.Clock;
 import java.time.ZoneId;
@@ -51,6 +52,7 @@ class SpotBotCommandTest {
         when(context.services()).thenReturn(services);
         Parameters parameters = mock();
         when(context.parameters()).thenReturn(parameters);
+        when(parameters.checkPeriodMin()).thenReturn(15);
         var settings = new Settings(NO_USER, ServerSettings.PRIVATE_SERVER);
 
         var command = new SpotBotCommand();
@@ -76,7 +78,10 @@ class SpotBotCommandTest {
         assertEquals(1, messages.get(0).files().size());
         var description = messages.getFirst().embeds().getFirst().build().getDescription();
         assertTrue(description.length() <= DESCRIPTION_MAX_LENGTH);
-        assertTrue(description.contains(END_DOC_CONTENT.substring(0, 15)));
+        assertTrue(description.contains("/spotbot selection:examples"));
+        assertTrue(description.contains("closed Binance candles"));
+        assertTrue(description.contains("check interval is 15 minutes"));
+        assertTrue(description.contains("sent to that conversation"));
 
         // test doc max length
         var longTimezone = "America/Argentina/ComodRivadavia";
@@ -85,6 +90,10 @@ class SpotBotCommandTest {
         settings = new Settings(UserSettings.ofDiscordUser(123L, Locale.forLanguageTag(locale), ZoneId.of(longTimezone), now.toInstant().toEpochMilli()),
                 ServerSettings.ofDiscordServer(123L, ZoneId.of(longTimezone), longSettings, longSettings, longSettings, now.toInstant().toEpochMilli()));
 
+        Member member = mock();
+        Guild guild = mock();
+        when(member.getGuild()).thenReturn(guild);
+        when(messageReceivedEvent.getMember()).thenReturn(member);
         commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, SpotBotCommand.NAME + "  " + CHOICE_DOC));
         doNothing().when(commandContext).reply(anyList(), anyInt());
         when(discord.spotBotUserMention()).thenReturn("<@spotbot>");
@@ -98,7 +107,23 @@ class SpotBotCommandTest {
         assertEquals(1, messages.get(0).files().size());
         description = messages.getFirst().embeds().getFirst().build().getDescription();
         assertTrue(description.length() <= DESCRIPTION_MAX_LENGTH);
-        assertFalse(description.contains(END_DOC_CONTENT.substring(0, 15)));
+        assertTrue(description.contains("/spotbot selection:examples"));
+        assertTrue(description.contains(longTimezone));
+        assertTrue(description.contains("#" + longSettings));
+        assertTrue(description.contains("for server alerts"));
+
+        commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, SpotBotCommand.NAME + " " + CHOICE_EXAMPLES));
+        doNothing().when(commandContext).reply(anyList(), anyInt());
+        command.onCommand(commandContext);
+        verify(commandContext).reply(messagesReply.capture(), anyInt());
+
+        var examples = messagesReply.getValue().getFirst().embeds().getFirst().build();
+        assertEquals("SpotBot examples", examples.getTitle());
+        assertTrue(examples.getDescription().length() <= DESCRIPTION_MAX_LENGTH);
+        assertTrue(examples.getDescription().contains("/trend create"));
+        assertTrue(examples.getDescription().contains("date:now+2"));
+        assertTrue(command.options().getOptions().getFirst().getChoices().stream()
+                .anyMatch(choice -> CHOICE_EXAMPLES.equals(choice.getAsString())));
 
         // test command
         commandContext = spy(CommandContext.of(context, settings, messageReceivedEvent, SpotBotCommand.NAME + "  " + CHOICE_COMMANDS));
@@ -109,7 +134,7 @@ class SpotBotCommandTest {
         assertEquals(3, messages.size());
         for(var message : messages) {
             assertEquals(1, message.embeds().size());
-            description = messages.getFirst().embeds().getFirst().build().getDescription();
+            description = message.embeds().getFirst().build().getDescription();
             assertTrue(description.length() <= DESCRIPTION_MAX_LENGTH);
         }
     }

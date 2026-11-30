@@ -11,10 +11,10 @@ class CommandListenerTest {
     @Test
     void optionsDescription() {
         assertEquals("\n*parameter :*\n\n" +
-                "- **selection** (_string, optional_) which help to show : 'doc' or 'commands', default to 'doc' if omitted",
+                "- **selection** (_string, optional_) Select doc, commands, or examples. Defaults to doc.",
                 CommandListener.optionsDescription(new SpotBotCommand().options(), true));
         assertEquals("*parameter :*\n\n" +
-                "- **selection** (_string, optional_) which help to show : 'doc' or 'commands', default to 'doc' if omitted",
+                "- **selection** (_string, optional_) Select doc, commands, or examples. Defaults to doc.",
                 CommandListener.optionsDescription(new SpotBotCommand().options(), false));
 
         assertEquals("\n**id** : _delete an alert by id_\n" +
