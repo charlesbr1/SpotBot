@@ -1,5 +1,7 @@
 # SpotBot
 
+English · [Français](README.fr.md)
+
 SpotBot watches Binance Spot prices and sends Discord alerts when a trading pair enters a price range or crosses a trend line. It can also send scheduled reminders. Use it from your server’s bot channel or in a direct message.
 
 [Command examples](#command-examples) · [Install](#install) · [Operate and upgrade](#operate-and-upgrade) · [Build and test](#build-and-test)
@@ -38,6 +40,15 @@ This example draws a line from 60,000 USDT two hours ago to 62,000 USDT two hour
 /update alert selection:margin alert_id:42 value:100
 /update settings selection:timezone value:Europe/Paris
 /list selection:settings
+```
+
+### Choose the help language
+
+SpotBot uses your saved language preference for the Discord guide, command reference, and examples. Choose French or English, then reopen `/spotbot`.
+
+```text
+/update settings selection:locale value:fr
+/update settings selection:locale value:en-GB
 ```
 
 ### Prices, dates, and delivery

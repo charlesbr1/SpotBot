@@ -32,7 +32,7 @@ dependencies {
 
 application {
     mainClass = "org.sbot.SpotBot"
-    applicationDistribution.from("spotbot.properties", "README.md")
+    applicationDistribution.from("spotbot.properties", "README.md", "README.fr.md")
 }
 
 tasks.named<Test>("test") {
