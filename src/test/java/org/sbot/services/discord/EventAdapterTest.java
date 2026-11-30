@@ -424,7 +424,7 @@ class EventAdapterTest {
         assertEquals("\n\n" +
                 "**spotbot** *parameter :*\n" +
                 "\n" +
-                "- **selection** (_string, optional_) which help to show : 'doc' or 'commands', default to 'doc' if omitted",
+                "- **selection** (_string, optional_) Select doc, commands, or examples. Defaults to doc.",
                 EventAdapter.commandArguments(new SpotBotCommand()));
     }
 

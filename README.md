@@ -1,58 +1,109 @@
 # SpotBot
 
-SpotBot sends Discord alerts when a Binance Spot pair reaches a price range or a trend line. It also sends scheduled reminders. Use it in your server's configured bot channel or in a direct message.
+SpotBot watches Binance Spot prices and sends Discord alerts when a trading pair enters a price range or crosses a trend line. It can also send scheduled reminders. Use it from your server’s bot channel or in a direct message.
 
-## Install and run
+[Command examples](#command-examples) · [Install](#install) · [Operate and upgrade](#operate-and-upgrade) · [Build and test](#build-and-test)
 
-You need a JDK 21 and a Discord bot application. SpotBot uses Binance public market data and requires no Binance API key.
+## Command examples
 
-1. In the Discord Developer Portal, enable **Server Members Intent** on the bot. Invite it to your server with the `bot` and `applications.commands` scopes. Give it permission to view its channel, send messages, embed links, and attach files. Mention-based commands and DMs work with Discord's default message-content access. [Discord Gateway documentation](https://docs.discord.com/developers/events/gateway#gateway-intents)
-2. Clone this repository. In the checkout, put the Discord bot token alone in `discord.token`. Keep the file local and restrict access to it.
-3. Review `spotbot.properties`. The default configuration creates an embedded HSQLDB database under `db/`. To launch SpotBot, run the following from the repository root.
+Select each slash command in Discord and fill in its labeled options. Replace example alert IDs with the ID SpotBot gives you when it creates an alert. Open `/spotbot selection:examples` to read the short guide in Discord.
 
-   ```sh
-   ./gradlew run
-   ```
+### Check a price and create a range alert
 
-   On Windows, use `gradlew.bat`. You can also download the packaged app or build a standalone launcher with `./gradlew installDist`. From the unpacked app folder or `build/install/SBOT`, put your token and configuration there, and run `bin/SBOT` (Windows `bin\SBOT.bat`). [GitHub Releases](https://github.com/charlesbr1/SpotBot/releases)
+Look up BTC/USDT, then watch the range between 60,000 and 62,000 USDT. The prices are illustrative.
 
-4. Create the default Discord channel `#bot`, or select a different channel using `@SpotBot setup channel #your-channel` as a server administrator. Run `@SpotBot setup` to view the current settings. You can also set `role`, `admin`, and `timezone` with the same command. Use Discord mentions to select channels and roles.
+```text
+/quote exchange:binance pair:BTC/USDT
+/range exchange:binance pair:BTC/USDT message:BTC reached my range low:60000 high:62000
+/list selection:BTC/USDT
+```
 
-Run `./gradlew run --args="-help"` to see startup options. `-memory` uses temporary storage for development. Property values can be overridden on the command line, for example `-discord.token.file /path/to/discord.token`.
+With only `low`, the alert watches a single price level. Use `from_date` and `to_date` to limit the period. A start date must be in the future and an end date must be more than an hour away.
 
-## Use the bot
+### Create a trend alert and check its price
+
+This example draws a line from 60,000 USDT two hours ago to 62,000 USDT two hours from now. If that alert is saved as ID `42`, the second command checks the line’s price at the current time.
+
+```text
+/trend create exchange:binance pair:BTC/USDT message:BTC crossed my trend from_price:60000 from_date:now-2 to_price:62000 to_date:now+2
+/trend price alert_id:42 date:now
+```
+
+### Set a reminder and adjust an alert
+
+`/remainder` is the command for reminders. The pair is a label and the date must be more than an hour in the future. The update below adds a 100 USDT early-warning margin to a range or trend alert with ID `42`.
+
+```text
+/remainder pair:BTC/USDT message:Review the chart date:now+2
+/update alert selection:margin alert_id:42 value:100
+/update settings selection:timezone value:Europe/Paris
+/list selection:settings
+```
+
+### Prices, dates, and delivery
+
+- Enter prices without grouping separators, using a decimal dot or comma. Both `0.00000123` and `0,00000123` are accepted.
+- Absolute dates follow your locale’s date order and the time zone shown by the bot. For a day-first locale, enter `15/06/2030 18:00` in a slash command or `15/06/2030-18:00` in a mention-based command. `now+1.5` means 90 minutes from now.
+- A range or trend margin uses the quote currency, such as USDT in BTC/USDT. SpotBot clears it the first time the margin or the main alert triggers.
+- Price alerts default to 10 repeats and an 8-hour snooze. When repeats are exhausted, the alert is disabled.
+- SpotBot matches closed market candles. Reminder checks and subscription reconciliation use the configured interval, which defaults to 15 minutes. Alerts created in DMs deliver to those DMs.
 
 | Command | What it does |
 | --- | --- |
-| `/spotbot` | Show help and the command list. |
-| `/quote` | Check the latest price of a Binance pair, such as `BTC/USDT`. |
-| `/range` | Watch a price interval. Enter one price to watch a single level. The start and end dates are optional. |
-| `/trend create` | Watch a line defined by two price and date points. |
-| `/trend price` | Calculate a saved trend alert's price at a date. |
-| `/remainder` | Schedule a reminder with a pair label, a date, and your message. |
+| `/spotbot` | Show the guide, or select `commands` for the full reference and `examples` for common workflows. |
 | `/list` | Browse alerts, exchanges, pairs, time zones, and locales. |
-| `/update` | Change an alert or your preferences. |
-| `/delete` | Delete alerts within your permissions. |
+| `/update` | Change an alert or your personal preferences. |
+| `/delete id alert_id:42` | Delete an alert within your permissions. |
 | `/migrate` | Move alerts between a server and DMs within your permissions. |
 | `/uptime` | Show how long the bot has been running. |
 
-- Enter prices as decimal text with a dot or comma, for example `0.00000123` or `0,00000123`.
-- Use the date order from your locale and the displayed time zone. UTC is the default. For a day-first locale, use `31/12/2026 18:00` in a slash command or `31/12/2026-18:00` in a text command. `now+1.5` means 90 minutes from now.
-- Set a margin with `/update` to get a pre-alert near a range or trend. The margin uses the quote currency and is cleared after it first triggers.
-- Price alerts default to 10 repeats and an 8-hour snooze. Once repeats are exhausted, the alert is disabled. An alert created in DMs sends notifications to those DMs.
-- The bot matches closed market candles. It checks for due reminders and reconciles subscriptions on the configured schedule. Alerts are delivered asynchronously.
+## Install
+
+### Prepare Discord
+
+1. Create the application and bot in the Discord Developer Portal. Enable **Server Members Intent**.
+2. Invite the bot with the `bot` and `applications.commands` scopes. In the bot’s channel, let it view the channel, send messages, embed links, and attach files.
+3. Create a `#bot` channel and use it for the first command. To choose a different channel, a server administrator can run `@SpotBot setup channel #your-channel`. Use Discord mentions to select channels or roles. Run `@SpotBot setup` to inspect the channel, member role, admin role, and server time zone. [Discord Gateway documentation](https://docs.discord.com/developers/events/gateway#gateway-intents)
+
+### Run a release
+
+1. Install Java 21 and unpack the ZIP from the release page. [GitHub Releases](https://github.com/charlesbr1/SpotBot/releases)
+2. From the unpacked folder, put your bot token alone in `discord.token`. Keep the file local and restrict access to it.
+3. Review `spotbot.properties`. The default configuration stores alerts, settings, and pending notifications in an embedded HSQLDB database under `db/`.
+4. From that folder, run `bin/SBOT` on macOS or Linux, or `bin\SBOT.bat` on Windows.
+
+SpotBot uses Binance public market data and requires no Binance API key.
+
+### Run from source
+
+Install JDK 21, clone the repository, put `discord.token` in the checkout, then run:
+
+```sh
+./gradlew run
+./gradlew run --args="-help"
+```
+
+On Windows, use `gradlew.bat`. For a temporary local instance, pass `-memory`. Command-line parameters override `spotbot.properties`. For example, `-discord.token.file /path/to/discord.token` selects a different token file.
 
 ## Operate and upgrade
 
-Run one bot process per database. To move an existing HSQLDB installation, stop the bot, back up all files for the database together, and point `database.url` at the same database prefix. For example, `jdbc:hsqldb:file:db/spotbot.db;hsqldb.tx=mvcc` uses the prefix `db/spotbot.db`. The earlier public version used SQLite. To migrate that database, stop SpotBot, back up the SQLite file, then run the importer with the source file and a new HSQLDB prefix.
+Run one bot process per database. When moving an existing HSQLDB installation, stop the bot, back up all files for the database together, and point `database.url` at the same database prefix. For example, `jdbc:hsqldb:file:db/spotbot.db;hsqldb.tx=mvcc` uses the prefix `db/spotbot.db`.
+
+### Migrate a legacy SQLite database
+
+Stop the old bot, finish any pending SQLite journal or WAL writes, and back up the SQLite file. Run the importer with that source file and an unused HSQLDB prefix. For a packaged release, run this from the unpacked folder:
 
 ```sh
-./gradlew run --args="--migrate-sqlite spotbot.db db/spotbot.db"
+bin/SBOT --migrate-sqlite spotbot.db db/spotbot.db
 ```
 
-The importer opens SQLite read-only and copies settings, alerts, candle checkpoints, and queued notifications into the new database. Finish any pending SQLite journal or WAL writes before importing. If a row is incompatible, the importer rolls back the data and reports the failing row. Choose an unused destination prefix for each attempt and point `database.url` there after a successful import.
+From a source checkout, use `./gradlew run --args="--migrate-sqlite spotbot.db db/spotbot.db"`. On Windows, substitute `bin\SBOT.bat` or `gradlew.bat`.
 
-On restart, SpotBot requeues interrupted notification deliveries. A notification can be sent again if Discord accepted the message immediately before the process stopped.
+The importer opens SQLite read-only and copies settings, alerts, candle checkpoints, and queued notifications. If a row is incompatible, the importer rolls back the data and reports the failing row. Use an unused destination prefix for each attempt, and point `database.url` there after a successful import.
+
+### Notification retries
+
+On restart, SpotBot requeues interrupted notification deliveries. A notification can be sent again if Discord accepted it immediately before the process stopped.
 
 ## Build and test
 
@@ -60,7 +111,7 @@ On restart, SpotBot requeues interrupted notification deliveries. A notification
 ./gradlew clean test installDist
 ```
 
-Tests cover the decimal implementation, market-data decoding and matching, Discord commands, and memory and HSQLDB persistence. The suite runs without a Discord token. GitHub Actions builds the distribution and exercises its help command on JDK 21.
+The launcher is under `build/install/SBOT`. Tests cover decimal arithmetic, market-data decoding and matching, Discord commands, and memory and HSQLDB persistence. The suite runs without a Discord token. GitHub Actions builds the distribution and exercises its help command on JDK 21.
 
 The mutable decimal stores a signed 64-bit coefficient and a signed byte power of ten. Exact operations report an unrepresentable result and leave the receiver unchanged. Rounded operations retain the finest representable precision, with ties rounded away from zero and overflow saturated. The buffer-based price parser accepts up to 18 significant digits and 128 fractional places. Decimal arithmetic and parsing reuse state after warm-up. Database calls, notification creation, and the underlying network libraries manage their own allocations.
 
