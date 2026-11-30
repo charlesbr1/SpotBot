@@ -4,6 +4,7 @@ import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
+import net.dv8tion.jda.api.interactions.DiscordLocale;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.sbot.commands.context.CommandContext;
@@ -17,6 +18,7 @@ import org.sbot.services.context.Context.Services;
 import org.sbot.services.discord.Discord;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
@@ -82,6 +84,8 @@ class SpotBotCommandTest {
         assertTrue(description.contains("closed Binance candles"));
         assertTrue(description.contains("check interval is 15 minutes"));
         assertTrue(description.contains("sent to that conversation"));
+        assertTrue(description.contains("selection:locale value:fr"));
+        assertTrue(description.contains("README.md"));
 
         // test doc max length
         var longTimezone = "America/Argentina/ComodRivadavia";
@@ -137,6 +141,60 @@ class SpotBotCommandTest {
             description = message.embeds().getFirst().build().getDescription();
             assertTrue(description.length() <= DESCRIPTION_MAX_LENGTH);
         }
+    }
+
+    @Test
+    void usesTheConfiguredFrenchLocaleForHelpAndExamples() {
+        MessageReceivedEvent event = mock();
+        when(event.getMessage()).thenReturn(mock());
+        when(event.getAuthor()).thenReturn(mock());
+        var instant = Instant.parse("2026-06-01T12:00:00Z");
+        var settings = new Settings(UserSettings.ofDiscordUser(42L, Locale.FRENCH, ZoneId.of("Europe/Paris"),
+                instant.toEpochMilli()), ServerSettings.PRIVATE_SERVER);
+        Context context = mock();
+        Discord discord = mock();
+        Services services = mock();
+        when(context.services()).thenReturn(services);
+        when(services.discord()).thenReturn(discord);
+        when(discord.spotBotUserMention()).thenReturn("<@42>");
+        when(context.clock()).thenReturn(Clock.fixed(instant, UTC));
+        when(context.parameters()).thenReturn(Parameters.of(null, "discord.token", 15, 3));
+
+        var command = new SpotBotCommand();
+        var guide = frenchReply(command, context, settings, event, CHOICE_DOC).getFirst().embeds().getFirst().build();
+        assertEquals("Aide de SpotBot", guide.getTitle());
+        assertEquals("Plage de prix et ligne de tendance", guide.getFooter().getText());
+        assertTrue(guide.getDescription().contains("Créer une alerte"));
+        assertTrue(guide.getDescription().contains("Europe/Paris"));
+        assertTrue(guide.getDescription().contains("fuseau horaire facultatif"));
+        assertTrue(guide.getDescription().contains("message privé"));
+        assertTrue(guide.getDescription().contains("selection:locale value:en-GB"));
+        assertTrue(guide.getDescription().contains("README.fr.md"));
+        assertFalse(guide.getDescription().contains("{delivery}"));
+
+        var examples = frenchReply(command, context, settings, event, CHOICE_EXAMPLES).getFirst().embeds().getFirst().build();
+        assertEquals("Exemples SpotBot", examples.getTitle());
+        assertTrue(examples.getDescription().contains("Programmer un rappel dans deux heures"));
+        assertTrue(examples.getDescription().contains("/remainder pair:BTC/USDT message:Revoir le graphique date:now+2"));
+
+        var reference = frenchReply(command, context, settings, event, CHOICE_COMMANDS);
+        assertEquals("Référence des commandes SpotBot", reference.getFirst().embeds().getFirst().build().getTitle());
+        var slash = command.options();
+        assertNotNull(slash.getDescriptionLocalizations().get(DiscordLocale.FRENCH));
+        var selection = slash.getOptions().getFirst();
+        assertNotNull(selection.getDescriptionLocalizations().get(DiscordLocale.FRENCH));
+        assertEquals(List.of(CHOICE_DOC, CHOICE_COMMANDS, CHOICE_EXAMPLES),
+                selection.getChoices().stream().map(choice -> choice.getAsString()).toList());
+    }
+
+    private static List<Message> frenchReply(SpotBotCommand command, Context context, Settings settings,
+                                             MessageReceivedEvent event, String selection) {
+        var commandContext = spy(CommandContext.of(context, settings, event, NAME + " " + selection));
+        doNothing().when(commandContext).reply(anyList(), anyInt());
+        command.onCommand(commandContext);
+        ArgumentCaptor<List<Message>> reply = ArgumentCaptor.forClass(List.class);
+        verify(commandContext).reply(reply.capture(), anyInt());
+        return reply.getValue();
     }
 
     @Test

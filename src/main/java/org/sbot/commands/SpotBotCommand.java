@@ -5,6 +5,7 @@ import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.channel.Channel;
+import net.dv8tion.jda.api.interactions.DiscordLocale;
 import net.dv8tion.jda.api.interactions.commands.Command.Choice;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData;
@@ -18,9 +19,12 @@ import org.sbot.services.discord.Discord;
 import org.sbot.utils.Dates;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static net.dv8tion.jda.api.interactions.commands.OptionType.STRING;
@@ -42,71 +46,65 @@ public final class SpotBotCommand extends CommandAdapter {
     static final String CHOICE_EXAMPLES = "examples";
 
     private static final SlashCommandData options =
-            Commands.slash(NAME, DESCRIPTION).addOptions(
-                    option(STRING, SELECTION_ARGUMENT, "Select doc, commands, or examples. Defaults to doc.", false)
+            Commands.slash(NAME, DESCRIPTION)
+                    .setDescriptionLocalization(DiscordLocale.FRENCH, "Affiche le guide, les commandes ou les exemples de SpotBot")
+                    .addOptions(option(STRING, SELECTION_ARGUMENT, "Select doc, commands, or examples. Defaults to doc.", false)
+                            .setDescriptionLocalization(DiscordLocale.FRENCH, "Choisissez doc, commands ou examples. Par défaut, doc.")
                             .addChoices(List.of(new Choice(CHOICE_DOC, CHOICE_DOC),
                                     new Choice(CHOICE_COMMANDS, CHOICE_COMMANDS),
                                     new Choice(CHOICE_EXAMPLES, CHOICE_EXAMPLES))));
 
     record Arguments(String selection) {}
 
-    private static final String DOC_FOOTER = "Price range and trend line";
-
     private static final String ALERTS_PICTURE_FILE = "range2.png";
-    private static final String ALERTS_PICTURE_PATH = '/' + ALERTS_PICTURE_FILE;
+    private static final byte[] alertsPicture = readResource('/' + ALERTS_PICTURE_FILE);
 
-    private static final String DOC_CONTENT = """
-            **Create an alert**
-            • `/range` watches an interval. Enter only a low price to watch a single level. Start and end dates are optional.
-            • `/trend create` watches a line drawn through two dated prices. Use `/trend price` to calculate its value at a date.
-            • `/remainder` sends a reminder at a future date. The pair is a label for your reminder.
+    private enum HelpLanguage {
+        ENGLISH("en", "SpotBot help", "SpotBot examples", "Price range and trend line",
+                "optional timezone", "week", "weeks",
+                "Alerts created in a direct message are sent to that conversation.",
+                "Use %s for server alerts. Join %s to get notified. Server administrators and %s can manage member alerts."),
+        FRENCH("fr", "Aide de SpotBot", "Exemples SpotBot", "Plage de prix et ligne de tendance",
+                "fuseau horaire facultatif", "semaine", "semaines",
+                "Les alertes créées en message privé sont envoyées dans cette conversation.",
+                "Utilisez le salon %s pour les alertes du serveur. Rejoignez le rôle %s pour recevoir les notifications. "
+                        + "Les administrateurs et le rôle %s peuvent gérer les alertes des membres.");
 
-            **Manage alerts**
-            Use `/list` to find an alert ID. Use `/update alert` to edit it or `/delete id` to remove it.
-            A margin sends an early warning in the pair's quote currency and clears after triggering.
-            Price alerts default to {repeat} repeats and a snooze of {snooze} hours. You can re-enable a completed alert during its {done-delay-weeks} retention period.
+        final String guide;
+        final String examples;
+        final String guideTitle;
+        final String examplesTitle;
+        final String imageCaption;
+        final String optionalTimezone;
+        final String week;
+        final String weeks;
+        final String directDelivery;
+        final String serverDelivery;
 
-            **Prices and dates**
-            Use a dot or comma for decimals, such as `0.025` or `0,025`.
-            Your time zone is `{timezone}`. Use `{date-format}` in slash commands and `{text-date-format}` in text commands.
-            `now+1.5` means 90 minutes from now. Change preferences with `/update settings`.
+        HelpLanguage(String language, String guideTitle, String examplesTitle, String imageCaption,
+                     String optionalTimezone, String week, String weeks, String directDelivery, String serverDelivery) {
+            this.guide = new String(readResource("/help/" + language + "/guide.md"), UTF_8);
+            this.examples = new String(readResource("/help/" + language + "/examples.md"), UTF_8);
+            this.guideTitle = guideTitle;
+            this.examplesTitle = examplesTitle;
+            this.imageCaption = imageCaption;
+            this.optionalTimezone = optionalTimezone;
+            this.week = week;
+            this.weeks = weeks;
+            this.directDelivery = directDelivery;
+            this.serverDelivery = serverDelivery;
+        }
 
-            Price alerts use closed Binance candles. The configured reminder check interval is {check-period} minutes.
+        static HelpLanguage forLocale(Locale locale) {
+            return Locale.FRENCH.getLanguage().equals(locale.getLanguage()) ? FRENCH : ENGLISH;
+        }
+    }
 
-            {delivery}
-
-            Use `/spotbot selection:examples` to try an example or `/spotbot selection:commands` to browse all options.
-            For text commands, mention {spotBot} before the command name.
-            """;
-
-    private static final String EXAMPLES_CONTENT = """
-            Select the slash command and fill the named fields shown below.
-
-            **Check the latest BTC/USDT price**
-            `/quote exchange:binance pair:BTC/USDT`
-
-            **Watch BTC/USDT between 60000 and 62000**
-            `/range exchange:binance pair:BTC/USDT message:Watch this range low:60000 high:62000`
-
-            **Watch a line from yesterday to now**
-            `/trend create exchange:binance pair:BTC/USDT message:Watch this trend from_price:60000 from_date:now-24 to_price:62000 to_date:now`
-
-            **Set a reminder for two hours from now**
-            `/remainder pair:BTC/USDT message:Review the chart date:now+2`
-
-            **Find and edit an alert**
-            `/list selection:BTC/USDT`
-            `/update alert selection:margin alert_id:42 value:250`
-            Replace `42` with the ID shown by `/list`. The margin in this example is 250 USDT.
-            """;
-
-    private static final byte[] alertsPicture;
-
-    static {
-        try(var file = requireNonNull(SpotBotCommand.class.getResourceAsStream(ALERTS_PICTURE_PATH), "Missing file " + ALERTS_PICTURE_PATH)) {
-            alertsPicture = file.readAllBytes();
+    private static byte[] readResource(String path) {
+        try (var resource = requireNonNull(SpotBotCommand.class.getResourceAsStream(path), "Missing resource " + path)) {
+            return resource.readAllBytes();
         } catch (IOException e) {
-            throw new IllegalStateException("Unable to load help picture file");
+            throw new UncheckedIOException("Unable to read resource " + path, e);
         }
     }
 
@@ -128,43 +126,47 @@ public final class SpotBotCommand extends CommandAdapter {
     }
 
     private List<Message> spotBot(@NotNull String selection, @NotNull CommandContext context) {
+        var language = HelpLanguage.forLocale(context.locale);
         return switch (selection) {
-            case CHOICE_DOC -> List.of(doc(context));
-            case CHOICE_COMMANDS -> commands();
-            case CHOICE_EXAMPLES -> List.of(Message.of(embedBuilder("SpotBot examples", OK_COLOR, EXAMPLES_CONTENT)));
+            case CHOICE_DOC -> List.of(doc(context, language));
+            case CHOICE_COMMANDS -> language == HelpLanguage.FRENCH ? SpotBotFrenchCommands.reference() : commands();
+            case CHOICE_EXAMPLES -> List.of(Message.of(embedBuilder(language.examplesTitle, OK_COLOR, language.examples)));
             default -> throw new IllegalArgumentException("Invalid argument : " + selection);
         };
     }
-    private static Message doc(@NotNull CommandContext context) {
+    private static Message doc(@NotNull CommandContext context, HelpLanguage language) {
         Guild server = switch (context.clientType) {
             case DISCORD -> Optional.ofNullable(context.discordMember).map(Member::getGuild).orElse(null);
         };
         String selfMention = switch (context.clientType) {
             case DISCORD -> context.discord().spotBotUserMention();
         };
-        EmbedBuilder builder = embedBuilder("SpotBot help", OK_COLOR, formattedContent(context, server, selfMention));
+        EmbedBuilder builder = embedBuilder(language.guideTitle, OK_COLOR, formattedContent(context, server, selfMention, language));
         builder.setImage("attachment://" + ALERTS_PICTURE_FILE);
-        builder.setFooter(DOC_FOOTER);
+        builder.setFooter(language.imageCaption);
         return Message.of(builder, File.of(ALERTS_PICTURE_FILE, alertsPicture));
     }
 
-    private static String formattedContent(@NotNull CommandContext context, @Nullable Guild server, @NotNull String selfMention) {
+    private static String formattedContent(CommandContext context, @Nullable Guild server, String selfMention,
+                                           HelpLanguage language) {
         String dateFormat = Dates.LocalePatterns.getOrDefault(context.locale, Dates.DATE_TIME_FORMAT);
-        return DOC_CONTENT.replace("{check-period}", Integer.toString(context.parameters().checkPeriodMin()))
-                .replace("{date-format}", dateFormat)
-                .replace("{text-date-format}", dateFormat.replace(" " + Dates.TIME_FORMAT, "-" + Dates.TIME_FORMAT)
-                        .replace(" (optional timezone)", "-(optional timezone)"))
+        String textDateFormat = dateFormat.replace(" " + Dates.TIME_FORMAT, "-" + Dates.TIME_FORMAT)
+                .replace(" (optional timezone)", "-(optional timezone)");
+        String retention = DONE_ALERTS_DELAY_WEEKS + " " + (DONE_ALERTS_DELAY_WEEKS == 1 ? language.week : language.weeks);
+        return language.guide.replace("{check-period}", Integer.toString(context.parameters().checkPeriodMin()))
+                .replace("{date-format}", dateFormat.replace("optional timezone", language.optionalTimezone))
+                .replace("{text-date-format}", textDateFormat.replace("optional timezone", language.optionalTimezone))
                 .replace("{timezone}", context.timezone.getId())
                 .replace("{repeat}", Short.toString(DEFAULT_REPEAT))
                 .replace("{snooze}", Short.toString(DEFAULT_SNOOZE_HOURS))
-                .replace("{done-delay-weeks}", DONE_ALERTS_DELAY_WEEKS + (DONE_ALERTS_DELAY_WEEKS > 1 ? " weeks" : " week"))
-                .replace("{delivery}", delivery(context, server))
+                .replace("{done-delay-weeks}", retention)
+                .replace("{delivery}", delivery(context, server, language))
                 .replace("{spotBot}", selfMention);
     }
 
-    private static String delivery(CommandContext context, @Nullable Guild server) {
+    private static String delivery(CommandContext context, @Nullable Guild server, HelpLanguage language) {
         if (server == null) {
-            return "Alerts created in a direct message are sent to that conversation.";
+            return language.directDelivery;
         }
         String channelSetting = context.serverSettings.spotBotChannel();
         String roleSetting = context.serverSettings.spotBotRole();
@@ -175,8 +177,7 @@ public final class SpotBotCommand extends CommandAdapter {
                 .map(Role::getAsMention).orElse(MarkdownUtil.bold('@' + roleSetting));
         String adminRole = Discord.spotBotRole(server, adminRoleSetting)
                 .map(Role::getAsMention).orElse(MarkdownUtil.bold('@' + adminRoleSetting));
-        return "Use " + channel + " for server alerts. Join " + role + " to get notified. "
-                + "Server administrators and " + adminRole + " can manage member alerts.";
+        return language.serverDelivery.formatted(channel, role, adminRole);
     }
 
     private static List<Message> commands() {
